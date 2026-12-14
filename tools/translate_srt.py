@@ -18,6 +18,7 @@ import sys
 
 MODEL = os.environ.get("ZH_MODEL", "Helsinki-NLP/opus-mt-en-zh")
 CJK = re.compile(r"[㐀-鿿]")
+SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])")
 
 
 def read_srt(path):
@@ -73,7 +74,13 @@ def translate_file(path):
             print(e)
             return None
     cues = read_srt(path)
-    zh = _tr([t if t else "." for _, t in cues])
+    # 一句字幕常包含好幾句話，整段丟給模型容易漏翻，所以先拆成單句再翻
+    parts = [[x for x in SPLIT.split(t) if x.strip()] or ["."] for _, t in cues]
+    flat = _tr([x for ps in parts for x in ps])
+    zh, k = [], 0
+    for ps in parts:
+        zh.append(" ".join(flat[k:k + len(ps)]))
+        k += len(ps)
     target = re.sub(r"(\.en-zh)?\.srt$", "", path, flags=re.I) + ".en-zh.srt"
     with open(target, "w", encoding="utf-8") as f:
         for n, ((times, en), z) in enumerate(zip(cues, zh), 1):
