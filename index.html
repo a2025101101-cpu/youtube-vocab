@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>看片學單字</title>
-<meta name="claude:search" content="A language-learning player that shows synchronized English subtitles under a YouTube or local video. Tap any subtitle word to save it to a vocabulary notebook with its sentence, then take quizzes such as fill-in-the-blank, meaning choice and listen-and-spell. Dark cinema-style layout with adjustable subtitle size, timing offset and sentence repeat. Similar to a language reactor or subtitle study tool.">
+<meta name="claude:search" content="A language-learning player that shows synchronized English subtitles under a YouTube or local video. Tap any subtitle word to save it to a vocabulary notebook with its sentence, then take quizzes such as fill-in-the-blank, meaning choice and listen-and-spell. Keeps the ten most recent videos with their saved transcripts. Dark cinema-style layout with adjustable subtitle size, timing offset and sentence repeat. Similar to a language reactor or subtitle study tool.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -64,6 +64,13 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 .cue .ts{color:var(--mute);font-size:13px;cursor:pointer;font-variant-numeric:tabular-nums;padding-top:2px}
 .cue.cur{background:light-dark(#fff3c4,#2b2716)}
 .cue .w.saved{color:var(--markink)}
+.hi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.hi:first-child{border-top:0}
+.hi .ttl{font-weight:700;font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hi.now .ttl::before{content:"▶ ";color:var(--acc)}
+.hi .hint{grid-column:1}
+.hi .acts{grid-row:1/3;grid-column:2;display:flex;gap:6px}
+.hi .acts button{min-height:38px;padding:4px 10px;font-size:14px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1b1c1f;color:#fff;padding:10px 14px;border-radius:12px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 30px rgba(0,0,0,.35);z-index:20;max-width:92vw}
 .toast[hidden]{display:none}
 .toast button{min-height:36px;padding:4px 10px;background:#33363d;color:#fff;border-color:#44474f}
@@ -147,6 +154,10 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 
     <div class="side">
       <div class="card">
+        <h2>最近看過</h2>
+        <div id="hist"><p class="hint">看過的影片和它的逐字稿會自動存在這裡（最多 10 部），下次點一下就能接著看。</p></div>
+      </div>
+      <div class="card">
         <h2>1. 影片</h2>
         <div class="row"><input type="url" id="url" placeholder="貼上 YouTube 網址"><button class="pri" id="loadYt">載入</button></div>
         <div class="row" style="margin-top:8px"><span class="hint">或用電腦裡的影片檔：</span><input type="file" id="vfile" accept="video/*,audio/*" style="flex:1 1 160px"></div>
@@ -207,6 +218,25 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v)
 let words=store.get('yv.words',{});            // key -> entry
 const S=Object.assign({fs:26,off:0,pos:'below',hide:false,eachPause:false,loop:false,clickPause:true},store.get('yv.set',{}));
 let sess=store.get('yv.sess',{src:'',name:'',subs:''});
+let hist=store.get('yv.hist',[]);
+if(!hist.length&&sess.src&&sess.subs)hist=[{src:sess.src,name:sess.name,title:sess.name,subs:sess.subs,pos:0,at:Date.now()}];
+const HMAX=10;
+function hGet(src){return hist.find(h=>h.src===src)}
+function hPut(src,patch){
+  if(!src)return;let h=hGet(src);
+  if(!h){h={src,name:'',title:'',subs:'',pos:0,at:Date.now()};hist.unshift(h)}
+  Object.assign(h,patch,{at:Date.now()});
+  hist=[h,...hist.filter(x=>x!==h)].slice(0,HMAX);
+  store.set('yv.hist',hist);renderHist();
+}
+function renderHist(){
+  const el=document.querySelector('#hist');if(!el)return;
+  if(!hist.length){el.innerHTML='<p class="hint">看過的影片和它的逐字稿會自動存在這裡（最多 10 部），下次點一下就能接著看。</p>';return}
+  el.innerHTML=hist.map((h,i)=>{const n=h.subs?parseSubs(h.subs).length:0,d=new Date(h.at);
+    return `<div class="hi${h.src===sess.src?' now':''}"><div class="ttl" title="${esc(h.title||h.name)}">${esc(h.title||h.name)}</div>
+    <div class="hint">${h.src.startsWith('file:')?'本機影片 · ':''}${n?n+' 句字幕':'尚無字幕'}${h.pos>5?' · 看到 '+fmt(h.pos):''} · ${d.getMonth()+1}/${d.getDate()}</div>
+    <div class="acts"><button data-h="${i}" class="hopen">開啟</button><button data-h="${i}" class="hdel" title="從清單移除">✕</button></div></div>`}).join('');
+}
 let cues=[],cur=-1,P=null,loopEnd=null,pauseAt=null;
 const saveSet=()=>store.set('yv.set',S),saveWords=()=>{store.set('yv.words',words);$('#cnt').textContent=Object.keys(words).length};
 
@@ -281,14 +311,36 @@ async function loadYt(id,auto){
     $('#vmsg').textContent='這個頁面所在的環境擋住了 YouTube 播放器。請改用已部署在網站上的版本，或先下載影片、用「電腦裡的影片檔」播放。';
     $('#vid').innerHTML='<div class="empty">YouTube 播放器無法在這裡載入。</div>';return}
   clearVid();const d=document.createElement('div');d.id='yt';$('#vid').appendChild(d);
-  const pl=new YT.Player('yt',{videoId:id,playerVars:{cc_load_policy:0,rel:0,modestbranding:1,playsinline:1},events:{onReady:()=>{$('#vmsg').textContent=''},onError:e=>{$('#vmsg').textContent='這支影片無法嵌入播放（錯誤 '+e.data+'），可能是上傳者關閉了嵌入。'}}});
+  const saved=hGet('yt:'+id);
+  const pl=new YT.Player('yt',{videoId:id,playerVars:{cc_load_policy:0,rel:0,modestbranding:1,playsinline:1,start:saved&&saved.pos>5?Math.floor(saved.pos-2):0},events:{onReady:()=>{$('#vmsg').textContent='';const t=pl.getVideoData&&pl.getVideoData().title;if(t)hPut('yt:'+id,{title:t,name:id})},onError:e=>{$('#vmsg').textContent='這支影片無法嵌入播放（錯誤 '+e.data+'），可能是上傳者關閉了嵌入。'}}});
   P={time:()=>pl.getCurrentTime?pl.getCurrentTime():0,seek:t=>pl.seekTo(Math.max(0,t),true),play:()=>pl.playVideo(),pause:()=>pl.pauseVideo(),playing:()=>pl.getPlayerState&&pl.getPlayerState()===1,destroy:()=>pl.destroy()};
   sess.src='yt:'+id;sess.name=id;store.set('yv.sess',sess);
+  afterLoad(saved,{name:id});
 }
+function afterLoad(saved,base){
+  if(saved&&saved.subs){$('#subTxt').value=saved.subs;applySubs(saved.subs,true);$('#smsg').textContent+=' 這是上次存下來的逐字稿。'}
+  else if(cues.length&&sess.subs&&!hist.some(h=>h.subs===sess.subs)){hPut(sess.src,Object.assign({title:base.name},base,{subs:sess.subs}));return}
+  else if(!auto){cues=[];cur=-1;renderTr();renderSub();$('#subTxt').value='';$('#subBox').open=true;$('#smsg').textContent='這部影片還沒有字幕，請貼上逐字稿。存一次之後，下次就會自動載入。'}
+  hPut(sess.src,saved?{}:Object.assign({title:base.name},base));
+}
+let auto=false;
 function loadFile(f){
   clearVid();const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(f);$('#vid').appendChild(v);
   P={time:()=>v.currentTime,seek:t=>{v.currentTime=Math.max(0,t)},play:()=>v.play().catch(()=>{}),pause:()=>v.pause(),playing:()=>!v.paused,destroy:()=>URL.revokeObjectURL(v.src)};
+  const saved=hGet('file:'+f.name);
+  if(saved&&saved.pos>5)v.addEventListener('loadedmetadata',()=>{v.currentTime=saved.pos-2},{once:true});
   sess.src='file:'+f.name;sess.name=f.name;store.set('yv.sess',sess);$('#vmsg').textContent='正在播放：'+f.name;
+  afterLoad(saved,{name:f.name,title:f.name});
+}
+$('#hist').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const h=hist[+b.dataset.h];if(!h)return;
+  if(b.classList.contains('hdel')){hist=hist.filter(x=>x!==h);store.set('yv.hist',hist);renderHist();toast(`已移除「${h.title||h.name}」`,()=>{hist.splice(+b.dataset.h,0,h);store.set('yv.hist',hist);renderHist()});return}
+  openHist(h);
+});
+function openHist(h){
+  if(h.subs){$('#subTxt').value=h.subs}
+  if(h.src.startsWith('yt:')){$('#url').value='https://www.youtube.com/watch?v='+h.src.slice(3);loadYt(h.src.slice(3))}
+  else{sess.src=h.src;sess.name=h.name;store.set('yv.sess',sess);clearVid();$('#vid').innerHTML='<div class="empty">請在右邊「電腦裡的影片檔」重新選擇「'+esc(h.name)+'」。</div>';$('#vmsg').textContent='本機影片需要再選一次檔案，字幕已經載入。';if(h.subs)applySubs(h.subs,true);renderHist()}
 }
 $('#loadYt').onclick=()=>{const id=ytId($('#url').value);if(!id){$('#vmsg').textContent='看不出這是 YouTube 網址，請再確認一次。';return}loadYt(id)};
 $('#url').onkeydown=e=>{if(e.key==='Enter')$('#loadYt').click()};
@@ -299,6 +351,7 @@ function applySubs(txt,quiet){
   const c=parseSubs(txt);
   if(!c.length){$('#smsg').textContent='找不到時間碼。請確認貼上的內容有像「0:05」或「00:00:05,000 --> …」的時間。';return}
   cues=c;cur=-1;sess.subs=txt;store.set('yv.sess',sess);
+  if(sess.src){const h=hGet(sess.src);if(!h||h.subs!==txt)hPut(sess.src,{subs:txt})}
   $('#smsg').textContent=`已載入 ${c.length} 句字幕（${fmt(c[c.length-1].e)}）。`;
   if(!quiet)$('#subBox').open=false;
   renderTr();renderSub();
@@ -309,6 +362,7 @@ $('#sfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=aw
 // ---------- sync loop ----------
 function find(t){let lo=0,hi=cues.length-1,a=-1;while(lo<=hi){const m=(lo+hi)>>1;if(cues[m].s<=t){a=m;lo=m+1}else hi=m-1}
   if(a>=0&&t>cues[a].e+0.3&&cues[a+1]&&t<cues[a+1].s)return a; return a}
+setInterval(()=>{if(P&&sess.src&&P.playing()){const h=hGet(sess.src);if(h){h.pos=P.time();store.set('yv.hist',hist)}}},5000);
 setInterval(()=>{
   if(!P||!cues.length)return;
   const t=P.time()+S.off;
@@ -491,9 +545,10 @@ function done(){
 
 // ---------- restore ----------
 applySet();saveWords();
+renderHist();auto=true;
 if(sess.subs){$('#subTxt').value=sess.subs;applySubs(sess.subs,true)}
-if(sess.src.startsWith('yt:')){$('#url').value='https://www.youtube.com/watch?v='+sess.src.slice(3);loadYt(sess.src.slice(3))}
-else if(sess.src.startsWith('file:'))$('#vmsg').textContent=`上次看的是本機影片「${sess.name}」，請再選一次檔案。`;
+if(sess.src.startsWith('yt:')){$('#url').value='https://www.youtube.com/watch?v='+sess.src.slice(3);loadYt(sess.src.slice(3)).finally(()=>auto=false)}
+else{auto=false;if(sess.src.startsWith('file:'))$('#vmsg').textContent=`上次看的是本機影片「${sess.name}」，請再選一次檔案。`}
 }
 </script>
 </body>
