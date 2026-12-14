@@ -9,7 +9,8 @@
 `tools/get_video.py` 會下載 720p 影片，並產生英文逐字稿 `.srt`：有人工英文字幕就直接用，沒有的話用 faster-whisper 在本機做語音辨識。
 
 ```
-pip install -U yt-dlp faster-whisper
+pip install -U yt-dlp faster-whisper "av<16"
+# 有 NVIDIA 顯示卡想加速：pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 python tools/get_video.py https://www.youtube.com/watch?v=XXXXXXXXXXX
 ```
 

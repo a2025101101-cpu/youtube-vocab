@@ -12,7 +12,8 @@
 在網站上用「電腦裡的影片檔」選 .mp4，再用字幕的「上傳檔案」選 .srt 即可。
 
 需要先安裝：
-    pip install -U yt-dlp faster-whisper
+    pip install -U yt-dlp faster-whisper "av<16"
+有 NVIDIA 顯示卡想加速的話再加裝：pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 以及 ffmpeg（Windows: winget install ffmpeg；Mac: brew install ffmpeg）。
 
 請只下載你有權保存的影片（例如自己的影片、創用 CC 授權，或作者允許下載的內容），並遵守 YouTube 服務條款。
@@ -71,7 +72,20 @@ def ts(t):
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
 
+def add_cuda_dlls():
+    """Windows：把 pip 裝的 NVIDIA 程式庫（nvidia-cublas-cu12、nvidia-cudnn-cu12）加進 DLL 搜尋路徑。"""
+    if os.name != "nt":
+        return
+    for sub in ("cublas", "cudnn"):
+        for base in sys.path:
+            d = os.path.join(base, "nvidia", sub, "bin")
+            if os.path.isdir(d):
+                os.add_dll_directory(d)
+                os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+
+
 def transcribe(mp4, target):
+    add_cuda_dlls()
     try:
         from faster_whisper import WhisperModel
     except ImportError:
@@ -79,8 +93,19 @@ def transcribe(mp4, target):
         return
     size = os.environ.get("WHISPER_MODEL", "small.en")
     print(f"語音辨識中（模型 {size}，第一次會下載模型，較慢）…")
-    model = WhisperModel(size, device="auto", compute_type="auto")
-    segments, _ = model.transcribe(mp4, language="en", vad_filter=True)
+    try:
+        model = WhisperModel(size, device="auto", compute_type="auto")
+        segments, _ = model.transcribe(mp4, language="en", vad_filter=True)
+        segments = iter(segments)
+        first = next(segments, None)
+    except RuntimeError as e:  # 例如找不到 CUDA 程式庫：改用 CPU
+        print("顯示卡無法使用，改用 CPU：", e)
+        model = WhisperModel(size, device="cpu", compute_type="int8")
+        segments, _ = model.transcribe(mp4, language="en", vad_filter=True)
+        segments = iter(segments)
+        first = next(segments, None)
+    import itertools
+    segments = itertools.chain([first] if first else [], segments)
     with open(target, "w", encoding="utf-8") as f:
         for i, seg in enumerate(segments, 1):
             f.write(f"{i}\n{ts(seg.start)} --> {ts(seg.end)}\n{seg.text.strip()}\n\n")
