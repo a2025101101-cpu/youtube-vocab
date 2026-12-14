@@ -54,14 +54,33 @@ class Translator:
             chunk = texts[k:k + batch]
             enc = self.tok(chunk, return_tensors="pt", padding=True, truncation=True, max_length=256).to(self.dev)
             with self.torch.no_grad():
-                gen = self.model.generate(**enc, num_beams=4, max_new_tokens=256)
-            out += [self.cc.convert(t).strip() for t in self.tok.batch_decode(gen, skip_special_tokens=True)]
+                gen = self.model.generate(**enc, num_beams=4, max_new_tokens=256,
+                                         no_repeat_ngram_size=3, repetition_penalty=1.2)
+            out += [re.sub(r"\{[^}]*\}", "", self.cc.convert(t)).strip() for t in self.tok.batch_decode(gen, skip_special_tokens=True)]
             print(f"  已翻譯 {min(k + batch, len(texts))}/{len(texts)} 句", end="\r")
         print()
         return out
 
 
 _tr = None
+
+
+def merge_short(ps):
+    """只有 1–2 個字的句子（如「Coat.」）單獨翻時模型會一直重複，所以黏到下一句一起翻。"""
+    out, carry = [], ""
+    for p in ps:
+        p = (carry + " " + p).strip() if carry else p
+        if len(p.split()) <= 2:
+            carry = p
+        else:
+            out.append(p)
+            carry = ""
+    if carry:
+        if out:
+            out[-1] += " " + carry
+        else:
+            out.append(carry)
+    return out
 
 
 def translate_file(path):
@@ -75,7 +94,7 @@ def translate_file(path):
             return None
     cues = read_srt(path)
     # 一句字幕常包含好幾句話，整段丟給模型容易漏翻，所以先拆成單句再翻
-    parts = [[x for x in SPLIT.split(t) if x.strip()] or ["."] for _, t in cues]
+    parts = [merge_short([x for x in SPLIT.split(t) if x.strip()]) or ["."] for _, t in cues]
     flat = _tr([x for ps in parts for x in ps])
     zh, k = [], 0
     for ps in parts:
