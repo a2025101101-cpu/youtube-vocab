@@ -8,12 +8,15 @@
   2. 先抓 YouTube 上的人工英文字幕，轉成 .srt。
   3. 如果影片沒有人工英文字幕，或加上 --whisper，就用 faster-whisper 在本機語音辨識產生 .srt。
 
-產生的檔案在 ./videos/ 裡，同一個檔名的 .mp4 和 .srt。
-在網站上用「電腦裡的影片檔」選 .mp4，再用字幕的「上傳檔案」選 .srt 即可。
+  4. 用 translate_srt.py 翻成繁體中文，另存中英雙語的 .en-zh.srt（加 --no-zh 可略過）。
+
+產生的檔案在 ./videos/ 裡：同一個檔名的 .mp4、.srt（英文）和 .en-zh.srt（中英雙語）。
+在網站上用「電腦裡的影片檔」選 .mp4，再用字幕的「上傳檔案」選 .en-zh.srt 即可。
 
 需要先安裝：
     pip install -U yt-dlp faster-whisper "av<16"
-有 NVIDIA 顯示卡想加速的話再加裝：pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+中文翻譯另外需要：pip install -U transformers sentencepiece sacremoses torch opencc-python-reimplemented
+有 NVIDIA 顯示卡想加速語音辨識的話再加裝：pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 以及 ffmpeg（Windows: winget install ffmpeg；Mac: brew install ffmpeg）。
 
 請只下載你有權保存的影片（例如自己的影片、創用 CC 授權，或作者允許下載的內容），並遵守 YouTube 服務條款。
@@ -47,7 +50,7 @@ def download(url, use_whisper):
     p = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
     if p.returncode != 0:
         print("下載失敗：", url)
-        return
+        return None
     mp4 = p.stdout.strip().splitlines()[-1]
     base = os.path.splitext(mp4)[0]
     target = base + ".srt"
@@ -59,9 +62,9 @@ def download(url, use_whisper):
             for extra in subs[1:]:
                 os.remove(extra)
             print("✓ 使用 YouTube 字幕：", target)
-            return
+            return target
         print("這部影片沒有人工英文字幕，改用語音辨識…")
-    transcribe(mp4, target)
+    return transcribe(mp4, target)
 
 
 def ts(t):
@@ -90,7 +93,7 @@ def transcribe(mp4, target):
         from faster_whisper import WhisperModel
     except ImportError:
         print("請先安裝：pip install faster-whisper")
-        return
+        return None
     size = os.environ.get("WHISPER_MODEL", "small.en")
     print(f"語音辨識中（模型 {size}，第一次會下載模型，較慢）…")
     try:
@@ -111,12 +114,18 @@ def transcribe(mp4, target):
             f.write(f"{i}\n{ts(seg.start)} --> {ts(seg.end)}\n{seg.text.strip()}\n\n")
             print(f"  {ts(seg.start)}  {seg.text.strip()}")
     print("✓ 逐字稿完成：", target)
+    return target
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="下載 720p 影片並產生英文逐字稿")
     ap.add_argument("urls", nargs="+")
     ap.add_argument("--whisper", action="store_true", help="不用 YouTube 字幕，一律用本機語音辨識")
+    ap.add_argument("--no-zh", action="store_true", help="不要產生中文翻譯")
     a = ap.parse_args()
     for u in a.urls:
-        download(u, a.whisper)
+        srt = download(u, a.whisper)
+        if srt and not a.no_zh:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            from translate_srt import translate_file
+            translate_file(srt)

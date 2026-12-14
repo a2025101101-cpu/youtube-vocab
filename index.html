@@ -38,10 +38,13 @@ main{max-width:1240px;margin:auto;padding:16px}
 .vid{position:relative;aspect-ratio:16/9;background:#000;display:grid;place-items:center;color:#9a9890;text-align:center}
 .vid>div,.vid iframe,.vid video{position:absolute;inset:0;width:100%;height:100%;border:0}
 .vid .empty{position:static;padding:24px;max-width:420px}
-.sub{color:#fff;font-family:"Atkinson Hyperlegible","Noto Sans TC",sans-serif;font-size:var(--fs,26px);line-height:1.35;text-align:center;padding:14px 18px;min-height:calc(var(--fs,26px)*2.7 + 28px);display:flex;align-items:center;justify-content:center}
+.sub{color:#fff;font-family:"Atkinson Hyperlegible","Noto Sans TC",sans-serif;font-size:var(--fs,26px);line-height:1.35;text-align:center;padding:14px 18px;min-height:calc(var(--fs,26px)*2.7 + 28px);display:flex;flex-direction:column;gap:.25em;align-items:center;justify-content:center}
+.sub .zh{font-family:"Noto Sans TC",sans-serif;font-size:.78em;color:#ffe9a8}
+.sub .zblur{filter:blur(7px);cursor:pointer}.sub .zblur:hover{filter:none}
+.tzh{display:block;color:var(--mute);font-family:"Noto Sans TC",sans-serif;font-size:14px}
 .sub.over{position:absolute;left:0;right:0;bottom:6%;min-height:0;pointer-events:none;z-index:2}
 .sub.over .line{pointer-events:auto;background:rgba(0,0,0,var(--sbg,.6));padding:.1em .4em;border-radius:6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-.sub.blur .line{filter:blur(8px)}.sub.blur .line:hover{filter:none}
+.sub.blur .line:not(.zh){filter:blur(8px)}.sub.blur .line:hover{filter:none}
 .w{cursor:pointer;border-radius:4px;padding:0 1px;transition:background .12s}
 .w:hover{background:rgba(255,212,59,.3)}
 .w.saved{background:var(--mark);color:var(--markink)}
@@ -146,7 +149,8 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
             <button id="late" title="字幕比聲音快時按這個">延後 0.5s</button>
           </div>
           <label>位置 <select id="pos" style="width:auto;padding:6px 8px;font-size:14px;background:#1d1f24;border-color:#33363d;color:#eceae3"><option value="below">影片下方</option><option value="over">疊在影片上</option></select></label>
-          <button id="hide" title="模糊字幕，滑過才顯示，練聽力用">遮字幕</button>
+          <button id="hide" title="模糊英文字幕，滑過才顯示，練聽力用">遮英文</button>
+          <button id="zhBtn" title="中文翻譯：顯示 → 遮住（滑過才顯示）→ 隱藏">中文：顯示</button>
         </div>
       </div>
       <p class="hint">鍵盤：空白鍵播放/暫停，← → 上下句，R 重播這句。已存的單字會以黃色標出，再點一次可以取消。</p>
@@ -166,7 +170,7 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
       <div class="card">
         <details id="subBox" open>
           <summary>2. 字幕</summary>
-          <p class="hint">在 YouTube 影片說明下方按「顯示轉錄稿」，全選複製後貼在這裡；也可以上傳 .srt 或 .vtt 檔。</p>
+          <p class="hint">在 YouTube 影片說明下方按「顯示轉錄稿」，全選複製後貼在這裡；也可以上傳 .srt 或 .vtt 檔。中英雙語的 .srt（每句英文下面一行中文）會自動顯示中文翻譯。</p>
           <textarea id="subTxt" placeholder="0:00&#10;Hi everyone, welcome back.&#10;0:03&#10;Today we're talking about..."></textarea>
           <div class="row" style="margin-top:8px"><button class="pri" id="applySub">套用字幕</button><input type="file" id="sfile" accept=".srt,.vtt,.txt,text/*" style="flex:1 1 160px"></div>
           <p class="hint" id="smsg"></p>
@@ -216,7 +220,7 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v)
 
 // ---------- state ----------
 let words=store.get('yv.words',{});            // key -> entry
-const S=Object.assign({fs:26,off:0,pos:'below',hide:false,eachPause:false,loop:false,clickPause:true},store.get('yv.set',{}));
+const S=Object.assign({fs:26,off:0,pos:'below',hide:false,zh:'show',eachPause:false,loop:false,clickPause:true},store.get('yv.set',{}));
 let sess=store.get('yv.sess',{src:'',name:'',subs:''});
 let hist=store.get('yv.hist',[]);
 if(!hist.length&&sess.src&&sess.subs)hist=[{src:sess.src,name:sess.name,title:sess.name,subs:sess.subs,pos:0,at:Date.now()}];
@@ -248,6 +252,7 @@ for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.data
 
 // ---------- subtitle parsing ----------
 const tsec=s=>{s=s.trim().replace(',','.');const p=s.split(':').map(Number);return p.reduce((a,b)=>a*60+b,0)};
+const CJK=/[\u3400-\u9fff\uf900-\ufaff]/;
 function parseSubs(txt){
   txt=txt.replace(/\r/g,'').replace(/^﻿/,'');
   const out=[];
@@ -255,8 +260,9 @@ function parseSubs(txt){
     for(const blk of txt.split(/\n\s*\n/)){
       const ls=blk.split('\n');const i=ls.findIndex(l=>l.includes('-->'));if(i<0)continue;
       const m=ls[i].match(/([\d:.,]+)\s*-->\s*([\d:.,]+)/);if(!m)continue;
-      const t=ls.slice(i+1).join(' ').replace(/<[^>]+>/g,'').replace(/\{[^}]+\}/g,'').replace(/\s+/g,' ').trim();
-      if(t)out.push({s:tsec(m[1]),e:tsec(m[2]),t});
+      const L=ls.slice(i+1).map(l=>l.replace(/<[^>]+>/g,'').replace(/\{[^}]+\}/g,'').trim()).filter(Boolean);
+      const t=L.filter(l=>!CJK.test(l)).join(' ').replace(/\s+/g,' ').trim(),zh=L.filter(l=>CJK.test(l)).join(' ');
+      if(t||zh)out.push({s:tsec(m[1]),e:tsec(m[2]),t,zh});
     }
     // dedupe YouTube auto-caption rolling lines
     const d=[];for(const c of out){const p=d[d.length-1];if(p&&p.t===c.t){p.e=c.e;continue}d.push(c)}
@@ -271,9 +277,9 @@ function parseSubs(txt){
     if(tre.test(l)){c={s:tsec(l),t:''};out.push(c);continue}
     if(m){c={s:tsec(m[1]),t:m[2]};out.push(c);continue}
     if(/^\d+\s*(秒|分鐘|seconds?|minutes?|hours?)([,，\s]+\d+\s*(秒|分鐘|seconds?|minutes?))*$/i.test(l))continue;
-    if(c)c.t+=(c.t?' ':'')+l;
+    if(c){if(CJK.test(l))c.zh=(c.zh?c.zh+' ':'')+l;else c.t+=(c.t?' ':'')+l}
   }
-  const r=out.filter(c=>c.t);
+  const r=out.filter(c=>c.t||c.zh);
   r.forEach((c,i)=>c.e=r[i+1]?r[i+1].s:c.s+5);
   return r;
 }
@@ -285,11 +291,11 @@ function tok(text){let h='',i=0;for(const m of text.matchAll(WRE)){h+=esc(text.s
 function renderTr(){
   const tr=$('#tr');
   if(!cues.length){tr.innerHTML='<p class="hint">套用字幕後，整段逐字稿會出現在這裡，點時間可跳到那一句。</p>';return}
-  tr.innerHTML=cues.map((c,i)=>`<div class="cue" data-i="${i}"><span class="ts" data-i="${i}">${fmt(c.s)}</span><span>${tok(c.t)}</span></div>`).join('');
+  tr.innerHTML=cues.map((c,i)=>`<div class="cue" data-i="${i}"><span class="ts" data-i="${i}">${fmt(c.s)}</span><span>${tok(c.t)}${c.zh&&S.zh!=='hide'?`<span class="tzh">${esc(c.zh)}</span>`:''}</span></div>`).join('');
   markCur(true);
 }
 const fmt=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
-function renderSub(){const c=cues[cur];$('#sub').innerHTML=c?`<span class="line">${tok(c.t)}</span>`:''}
+function renderSub(){const c=cues[cur];$('#sub').innerHTML=c?`<span class="line">${tok(c.t)}</span>${c.zh&&S.zh!=='hide'?`<span class="line zh${S.zh==='blur'?' zblur':''}">${esc(c.zh)}</span>`:''}`:''}
 function markCur(scroll){
   for(const e of document.querySelectorAll('.cue.cur'))e.classList.remove('cur');
   const e=document.querySelector(`.cue[data-i="${cur}"]`);
@@ -388,12 +394,14 @@ function applySet(){
   if(S.pos==='over'){if(sub.parentNode!==$('#vid'))$('#vid').appendChild(sub);sub.classList.add('over')}else{if(sub.parentNode===$('#vid'))$('#vid').after(sub);sub.classList.remove('over')}
   sub.classList.toggle('blur',S.hide);
   for(const k of['hide','eachPause','loop','clickPause'])$('#'+k).classList.toggle('on',!!S[k]);
+  $('#zhBtn').textContent='中文：'+{show:'顯示',blur:'遮住',hide:'隱藏'}[S.zh];
   saveSet();
 }
 $('#fs').oninput=e=>{S.fs=+e.target.value;applySet()};
 $('#early').onclick=()=>{S.off=Math.round((S.off+.5)*10)/10;applySet()};
 $('#late').onclick=()=>{S.off=Math.round((S.off-.5)*10)/10;applySet()};
 $('#pos').onchange=e=>{S.pos=e.target.value;applySet()};
+$('#zhBtn').onclick=()=>{S.zh={show:'blur',blur:'hide',hide:'show'}[S.zh]||'show';applySet();renderSub();renderTr()};
 for(const k of['hide','eachPause','loop','clickPause'])$('#'+k).onclick=()=>{S[k]=!S[k];if(k==='loop'){loopEnd=S.loop&&cues[cur]?cues[cur].e:null}applySet()};
 
 // ---------- word marking ----------
@@ -403,7 +411,7 @@ $('#tundo').onclick=()=>{if(undo)undo();$('#toast').hidden=true};
 function toggleWord(k,surface,ci){
   if(words[k]){const old=words[k];delete words[k];saveWords();refreshMarks();toast(`已從生詞本移除「${surface}」`,()=>{words[k]=old;saveWords();refreshMarks()});return}
   const c=cues[ci]||{t:'',s:0,e:0};
-  words[k]={w:surface.toLowerCase()===k?k:surface,ctx:c.t,s:c.s,e:c.e,src:sess.src,srcName:sess.name,mean:'',pos:'',add:Date.now(),ok:0,ng:0};
+  words[k]={w:surface.toLowerCase()===k?k:surface,ctx:c.t,zh:c.zh||'',s:c.s,e:c.e,src:sess.src,srcName:sess.name,mean:'',pos:'',add:Date.now(),ok:0,ng:0};
   saveWords();refreshMarks();toast(`已加入「${surface}」`,()=>{delete words[k];saveWords();refreshMarks()});
   if(S.clickPause&&P&&P.playing())P.pause();
 }
@@ -438,7 +446,7 @@ function renderVocab(){
   $('#vlist').innerHTML=L.map(([k,v])=>{const tot=v.ok+v.ng,p=tot?Math.round(v.ok/tot*100):0;return `<div class="vi" data-k="${esc(k)}">
     <div class="top"><div><span class="word">${esc(v.w)}</span><span class="pos">${esc(v.pos)}</span></div><span class="hint">${tot?`答對 ${v.ok}/${tot}`:'未測驗'}</span></div>
     <input type="text" class="mean" value="${esc(v.mean)}" placeholder="寫下中文意思">
-    <div class="ctx">${hl(v.ctx,v.w)}</div>
+    <div class="ctx">${hl(v.ctx,v.w)}${v.zh?`<span class="tzh">${esc(v.zh)}</span>`:''}</div>
     <div class="bar" title="答對率"><i style="width:${p}%"></i></div>
     <div class="meta"><button class="play">▶ 原句</button><span>${esc(v.srcName||'')} ${fmt(v.s)}</span><span style="flex:1"></span><button class="del">刪除</button></div>
   </div>`}).join('')||'';
