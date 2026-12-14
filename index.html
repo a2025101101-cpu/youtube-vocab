@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>看片學單字</title>
+<meta name="claude:search" content="A language-learning player that shows synchronized English subtitles under a YouTube or local video. Tap any subtitle word to save it to a vocabulary notebook with its sentence, then take quizzes such as fill-in-the-blank, meaning choice and listen-and-spell. Dark cinema-style layout with adjustable subtitle size, timing offset and sentence repeat. Similar to a language reactor or subtitle study tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f1ea,#121316);--panel:light-dark(#ffffff,#1c1e23);--line:light-dark(#ddd6c8,#2e3138);
+--ink:light-dark(#1b1c1f,#ecebe6);--mute:light-dark(#6a6558,#9a9890);
+--mark:#ffd43b;--markink:#1b1c1f;--acc:light-dark(#0b6e4f,#3ddc97);--bad:light-dark(#c0392b,#ff6b5b);
+--stage:#0a0a0b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;min-height:44px}
+button:hover{border-color:var(--mute)}
+button.pri{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0b1a13);font-weight:700}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.w:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+input[type=text],input[type=url],textarea,select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;width:100%}
+textarea{min-height:120px;resize:vertical;font-family:"Atkinson Hyperlegible",monospace;font-size:14px}
+header{background:var(--stage);color:#f2f0ea;padding:12px 16px}
+.hd{max-width:1240px;margin:auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.05;margin:0;letter-spacing:-.01em}
+h1 b{background:var(--mark);color:var(--markink);padding:0 .15em;border-radius:4px}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{background:transparent;color:#cfcdc5;border-color:#33363d}
+nav button[aria-selected=true]{background:var(--mark);color:var(--markink);border-color:var(--mark);font-weight:700}
+main{max-width:1240px;margin:auto;padding:16px}
+.view[hidden]{display:none}
+.watch{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:16px}
+@media(max-width:900px){.watch{grid-template-columns:minmax(0,1fr)}}
+.stage{background:var(--stage);border-radius:14px;overflow:hidden}
+.vid{position:relative;aspect-ratio:16/9;background:#000;display:grid;place-items:center;color:#9a9890;text-align:center}
+.vid>div,.vid iframe,.vid video{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vid .empty{position:static;padding:24px;max-width:420px}
+.sub{color:#fff;font-family:"Atkinson Hyperlegible","Noto Sans TC",sans-serif;font-size:var(--fs,26px);line-height:1.35;text-align:center;padding:14px 18px;min-height:calc(var(--fs,26px)*2.7 + 28px);display:flex;align-items:center;justify-content:center}
+.sub.over{position:absolute;left:0;right:0;bottom:6%;min-height:0;pointer-events:none;z-index:2}
+.sub.over .line{pointer-events:auto;background:rgba(0,0,0,var(--sbg,.6));padding:.1em .4em;border-radius:6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.sub.blur .line{filter:blur(8px)}.sub.blur .line:hover{filter:none}
+.w{cursor:pointer;border-radius:4px;padding:0 1px;transition:background .12s}
+.w:hover{background:rgba(255,212,59,.3)}
+.w.saved{background:var(--mark);color:var(--markink)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-top:1px solid #24262c;color:#d9d7cf;font-size:14px}
+.ctl button{background:#1d1f24;border-color:#33363d;color:#eceae3;padding:6px 10px;font-size:14px}
+.ctl button.on{background:var(--mark);color:var(--markink);border-color:var(--mark)}
+.ctl label{display:flex;align-items:center;gap:6px}
+.ctl .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ctl .sep{flex:1 1 0}
+.off{font-variant-numeric:tabular-nums;min-width:4.5em;text-align:center}
+.side{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{font-size:17px;margin:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>input{flex:1 1 200px;width:auto}
+.hint{color:var(--mute);font-size:13px}
+details summary{cursor:pointer;font-weight:700;min-height:32px}
+.tr{max-height:min(62vh,640px);overflow-y:auto;padding:4px}
+.cue{display:grid;grid-template-columns:3.4em minmax(0,1fr);gap:8px;padding:6px 8px;border-radius:8px;font-family:"Atkinson Hyperlegible",sans-serif;font-size:15px}
+.cue .ts{color:var(--mute);font-size:13px;cursor:pointer;font-variant-numeric:tabular-nums;padding-top:2px}
+.cue.cur{background:light-dark(#fff3c4,#2b2716)}
+.cue .w.saved{color:var(--markink)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1b1c1f;color:#fff;padding:10px 14px;border-radius:12px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 30px rgba(0,0,0,.35);z-index:20;max-width:92vw}
+.toast[hidden]{display:none}
+.toast button{min-height:36px;padding:4px 10px;background:#33363d;color:#fff;border-color:#44474f}
+.vhead{display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between;margin-bottom:12px}
+.vhead h2{font-size:clamp(24px,3.4vw,34px);line-height:1.05;margin:0}
+.vlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
+.vi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.vi .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.vi .word{font-family:"Atkinson Hyperlegible",sans-serif;font-size:24px;font-weight:700}
+.vi .pos{color:var(--mute);font-size:13px;margin-left:6px}
+.vi .ctx{font-family:"Atkinson Hyperlegible",sans-serif;color:var(--mute);font-size:15px}
+.vi .ctx mark{background:var(--mark);color:var(--markink);border-radius:3px;padding:0 2px}
+.vi .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute)}
+.vi .meta button{min-height:36px;padding:4px 10px;font-size:13px}
+.vi input{padding:8px 10px}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.quiz{max-width:760px;margin:auto}
+.qbox{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,4vw,32px)}
+.qtype{color:var(--mute);font-size:14px;margin-bottom:6px}
+.qprompt{font-family:"Atkinson Hyperlegible",sans-serif;font-size:clamp(20px,3vw,26px);line-height:1.4;margin:6px 0 16px}
+.qprompt .blank{display:inline-block;min-width:4em;border-bottom:3px solid var(--mark)}
+.qword{font-family:"Atkinson Hyperlegible",sans-serif;font-size:clamp(36px,6vw,52px);font-weight:700;line-height:1.05}
+.opts{display:grid;gap:8px}
+.opts button{text-align:left;font-size:17px;padding:12px 16px}
+.opts button.ok{background:var(--acc);color:light-dark(#fff,#0b1a13);border-color:var(--acc)}
+.opts button.no{border-color:var(--bad);color:var(--bad)}
+.fb{margin-top:12px;font-weight:700;min-height:1.5em}.fb.ok{color:var(--acc)}.fb.no{color:var(--bad)}
+.prog{display:flex;justify-content:space-between;color:var(--mute);font-size:14px;margin-bottom:8px}
+.big{font-size:clamp(48px,9vw,84px);font-weight:700;line-height:1;font-family:"Atkinson Hyperlegible",sans-serif}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:12px 0}
+.modes label{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.modes input{width:20px;height:20px;margin-top:3px;accent-color:var(--acc)}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:30;padding:16px}
+.dlg[hidden]{display:none}
+.dlg .card{width:min(640px,100%)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="hd">
+  <h1>看片學<b>單字</b></h1>
+  <nav role="tablist">
+    <button role="tab" id="t-watch" aria-selected="true" data-v="watch">觀看</button>
+    <button role="tab" id="t-vocab" aria-selected="false" data-v="vocab">生詞本 <span id="cnt">0</span></button>
+    <button role="tab" id="t-quiz" aria-selected="false" data-v="quiz">測驗</button>
+  </nav>
+</div></header>
+
+<main>
+<section class="view" id="v-watch">
+  <div class="watch">
+    <div>
+      <div class="stage">
+        <div class="vid" id="vid"><div class="empty">在右邊貼上 YouTube 網址和字幕，影片會出現在這裡。<br>點字幕裡的任何單字就會存進生詞本。</div></div>
+        <div class="sub" id="sub"></div>
+        <div class="ctl">
+          <div class="grp">
+            <button id="prev" title="上一句（←）">◀ 上一句</button>
+            <button id="rep" title="重播這句（R）">↻ 重播這句</button>
+            <button id="next" title="下一句（→）">下一句 ▶</button>
+          </div>
+          <div class="grp">
+            <button id="eachPause" title="每句播完自動暫停">逐句暫停</button>
+            <button id="loop" title="反覆播放目前這句">單句循環</button>
+            <button id="clickPause" title="點單字時暫停影片">點字暫停</button>
+          </div>
+        </div>
+        <div class="ctl">
+          <label>字幕大小 <input type="range" id="fs" min="16" max="48" step="1" value="26"></label>
+          <div class="grp">同步
+            <button id="early" title="字幕比聲音慢時按這個">提早 0.5s</button>
+            <span class="off" id="offv">0.0s</span>
+            <button id="late" title="字幕比聲音快時按這個">延後 0.5s</button>
+          </div>
+          <label>位置 <select id="pos" style="width:auto;padding:6px 8px;font-size:14px;background:#1d1f24;border-color:#33363d;color:#eceae3"><option value="below">影片下方</option><option value="over">疊在影片上</option></select></label>
+          <button id="hide" title="模糊字幕，滑過才顯示，練聽力用">遮字幕</button>
+        </div>
+      </div>
+      <p class="hint">鍵盤：空白鍵播放/暫停，← → 上下句，R 重播這句。已存的單字會以黃色標出，再點一次可以取消。</p>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h2>1. 影片</h2>
+        <div class="row"><input type="url" id="url" placeholder="貼上 YouTube 網址"><button class="pri" id="loadYt">載入</button></div>
+        <div class="row" style="margin-top:8px"><span class="hint">或用電腦裡的影片檔：</span><input type="file" id="vfile" accept="video/*,audio/*" style="flex:1 1 160px"></div>
+        <p class="hint" id="vmsg"></p>
+      </div>
+      <div class="card">
+        <details id="subBox" open>
+          <summary>2. 字幕</summary>
+          <p class="hint">在 YouTube 影片說明下方按「顯示轉錄稿」，全選複製後貼在這裡；也可以上傳 .srt 或 .vtt 檔。</p>
+          <textarea id="subTxt" placeholder="0:00&#10;Hi everyone, welcome back.&#10;0:03&#10;Today we're talking about..."></textarea>
+          <div class="row" style="margin-top:8px"><button class="pri" id="applySub">套用字幕</button><input type="file" id="sfile" accept=".srt,.vtt,.txt,text/*" style="flex:1 1 160px"></div>
+          <p class="hint" id="smsg"></p>
+        </details>
+      </div>
+      <div class="card">
+        <h2>逐字稿</h2>
+        <div class="tr" id="tr"><p class="hint">套用字幕後，整段逐字稿會出現在這裡，點時間可跳到那一句。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-vocab" hidden>
+  <div class="vhead">
+    <div><h2 id="vtitle">生詞本</h2><p class="hint" id="vsub"></p></div>
+    <div class="row">
+      <input type="text" id="vq" placeholder="搜尋單字或意思" style="width:220px">
+      <select id="vsort" style="width:auto"><option value="new">最新加入</option><option value="weak">最常答錯</option><option value="az">A → Z</option></select>
+      <button id="fill" hidden>用 Claude 補上中文意思</button>
+      <button id="exp">匯出 / 匯入</button>
+    </div>
+  </div>
+  <div class="vlist" id="vlist"></div>
+</section>
+
+<section class="view" id="v-quiz" hidden>
+  <div class="quiz" id="quiz"></div>
+</section>
+</main>
+
+<div class="toast" id="toast" hidden><span id="tmsg"></span><button id="tundo">復原</button></div>
+
+<div class="dlg" id="dlg" hidden><div class="card">
+  <h2>匯出 / 匯入生詞本</h2>
+  <p class="hint">複製下面的內容保存起來；要匯入時把內容貼進來再按「匯入」（會合併，不會刪掉現有單字）。</p>
+  <textarea id="dtxt" style="min-height:220px"></textarea>
+  <div class="row" style="margin-top:10px"><button id="dcopy">複製</button><button class="pri" id="dimp">匯入</button><span class="sep" style="flex:1"></span><button id="dclose">關閉</button></div>
+  <p class="hint" id="dmsg"></p>
+</div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+// ---------- state ----------
+let words=store.get('yv.words',{});            // key -> entry
+const S=Object.assign({fs:26,off:0,pos:'below',hide:false,eachPause:false,loop:false,clickPause:true},store.get('yv.set',{}));
+let sess=store.get('yv.sess',{src:'',name:'',subs:''});
+let cues=[],cur=-1,P=null,loopEnd=null,pauseAt=null;
+const saveSet=()=>store.set('yv.set',S),saveWords=()=>{store.set('yv.words',words);$('#cnt').textContent=Object.keys(words).length};
+
+// ---------- tabs ----------
+function show(v){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);
+  for(const s of document.querySelectorAll('.view'))s.hidden=s.id!=='v-'+v;
+  if(v==='vocab')renderVocab();if(v==='quiz')quizHome();}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
+
+// ---------- subtitle parsing ----------
+const tsec=s=>{s=s.trim().replace(',','.');const p=s.split(':').map(Number);return p.reduce((a,b)=>a*60+b,0)};
+function parseSubs(txt){
+  txt=txt.replace(/\r/g,'').replace(/^﻿/,'');
+  const out=[];
+  if(/-->/.test(txt)){
+    for(const blk of txt.split(/\n\s*\n/)){
+      const ls=blk.split('\n');const i=ls.findIndex(l=>l.includes('-->'));if(i<0)continue;
+      const m=ls[i].match(/([\d:.,]+)\s*-->\s*([\d:.,]+)/);if(!m)continue;
+      const t=ls.slice(i+1).join(' ').replace(/<[^>]+>/g,'').replace(/\{[^}]+\}/g,'').replace(/\s+/g,' ').trim();
+      if(t)out.push({s:tsec(m[1]),e:tsec(m[2]),t});
+    }
+    // dedupe YouTube auto-caption rolling lines
+    const d=[];for(const c of out){const p=d[d.length-1];if(p&&p.t===c.t){p.e=c.e;continue}d.push(c)}
+    return d;
+  }
+  // YouTube "show transcript" copy: timestamp lines followed by text
+  const tre=/^(\d{1,2}:)?\d{1,2}:\d{2}$/;
+  let c=null;
+  for(let l of txt.split('\n')){
+    l=l.trim();if(!l)continue;
+    const m=l.match(/^((?:\d{1,2}:)?\d{1,2}:\d{2})\s+(.+)$/);
+    if(tre.test(l)){c={s:tsec(l),t:''};out.push(c);continue}
+    if(m){c={s:tsec(m[1]),t:m[2]};out.push(c);continue}
+    if(/^\d+\s*(秒|分鐘|seconds?|minutes?|hours?)([,，\s]+\d+\s*(秒|分鐘|seconds?|minutes?))*$/i.test(l))continue;
+    if(c)c.t+=(c.t?' ':'')+l;
+  }
+  const r=out.filter(c=>c.t);
+  r.forEach((c,i)=>c.e=r[i+1]?r[i+1].s:c.s+5);
+  return r;
+}
+
+// ---------- tokenized rendering ----------
+const WRE=/[A-Za-z]+(?:['’][A-Za-z]+)*/g;
+const keyOf=w=>w.toLowerCase().replace(/’/g,"'");
+function tok(text){let h='',i=0;for(const m of text.matchAll(WRE)){h+=esc(text.slice(i,m.index));const k=keyOf(m[0]);h+=`<span class="w${words[k]?' saved':''}" tabindex="0" data-k="${esc(k)}">${esc(m[0])}</span>`;i=m.index+m[0].length}return h+esc(text.slice(i))}
+function renderTr(){
+  const tr=$('#tr');
+  if(!cues.length){tr.innerHTML='<p class="hint">套用字幕後，整段逐字稿會出現在這裡，點時間可跳到那一句。</p>';return}
+  tr.innerHTML=cues.map((c,i)=>`<div class="cue" data-i="${i}"><span class="ts" data-i="${i}">${fmt(c.s)}</span><span>${tok(c.t)}</span></div>`).join('');
+  markCur(true);
+}
+const fmt=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
+function renderSub(){const c=cues[cur];$('#sub').innerHTML=c?`<span class="line">${tok(c.t)}</span>`:''}
+function markCur(scroll){
+  for(const e of document.querySelectorAll('.cue.cur'))e.classList.remove('cur');
+  const e=document.querySelector(`.cue[data-i="${cur}"]`);
+  if(e){e.classList.add('cur');if(scroll){const tr=$('#tr');tr.scrollTo({top:e.offsetTop-tr.offsetTop-tr.clientHeight/3,behavior:'smooth'})}}
+}
+function refreshMarks(){for(const e of document.querySelectorAll('.w'))e.classList.toggle('saved',!!words[e.dataset.k])}
+
+// ---------- players ----------
+function clearVid(){if(P&&P.destroy)P.destroy();P=null;$('#vid').innerHTML=''}
+const ytId=u=>{const m=String(u).match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(u.trim())?u.trim():null)};
+let ytReady=null;
+function loadYTApi(){if(ytReady)return ytReady;ytReady=new Promise((res,rej)=>{
+  if(window.YT&&YT.Player)return res();
+  window.onYouTubeIframeAPIReady=res;const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>{ytReady=null;rej()};document.head.appendChild(s);
+  setTimeout(()=>{ytReady=null;rej()},12000)});return ytReady}
+async function loadYt(id,auto){
+  $('#vmsg').textContent='載入中…';
+  try{await loadYTApi()}catch(e){
+    $('#vmsg').textContent='這個頁面所在的環境擋住了 YouTube 播放器。請改用已部署在網站上的版本，或先下載影片、用「電腦裡的影片檔」播放。';
+    $('#vid').innerHTML='<div class="empty">YouTube 播放器無法在這裡載入。</div>';return}
+  clearVid();const d=document.createElement('div');d.id='yt';$('#vid').appendChild(d);
+  const pl=new YT.Player('yt',{videoId:id,playerVars:{cc_load_policy:0,rel:0,modestbranding:1,playsinline:1},events:{onReady:()=>{$('#vmsg').textContent=''},onError:e=>{$('#vmsg').textContent='這支影片無法嵌入播放（錯誤 '+e.data+'），可能是上傳者關閉了嵌入。'}}});
+  P={time:()=>pl.getCurrentTime?pl.getCurrentTime():0,seek:t=>pl.seekTo(Math.max(0,t),true),play:()=>pl.playVideo(),pause:()=>pl.pauseVideo(),playing:()=>pl.getPlayerState&&pl.getPlayerState()===1,destroy:()=>pl.destroy()};
+  sess.src='yt:'+id;sess.name=id;store.set('yv.sess',sess);
+}
+function loadFile(f){
+  clearVid();const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(f);$('#vid').appendChild(v);
+  P={time:()=>v.currentTime,seek:t=>{v.currentTime=Math.max(0,t)},play:()=>v.play().catch(()=>{}),pause:()=>v.pause(),playing:()=>!v.paused,destroy:()=>URL.revokeObjectURL(v.src)};
+  sess.src='file:'+f.name;sess.name=f.name;store.set('yv.sess',sess);$('#vmsg').textContent='正在播放：'+f.name;
+}
+$('#loadYt').onclick=()=>{const id=ytId($('#url').value);if(!id){$('#vmsg').textContent='看不出這是 YouTube 網址，請再確認一次。';return}loadYt(id)};
+$('#url').onkeydown=e=>{if(e.key==='Enter')$('#loadYt').click()};
+$('#vfile').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f)};
+
+// ---------- apply subtitles ----------
+function applySubs(txt,quiet){
+  const c=parseSubs(txt);
+  if(!c.length){$('#smsg').textContent='找不到時間碼。請確認貼上的內容有像「0:05」或「00:00:05,000 --> …」的時間。';return}
+  cues=c;cur=-1;sess.subs=txt;store.set('yv.sess',sess);
+  $('#smsg').textContent=`已載入 ${c.length} 句字幕（${fmt(c[c.length-1].e)}）。`;
+  if(!quiet)$('#subBox').open=false;
+  renderTr();renderSub();
+}
+$('#applySub').onclick=()=>applySubs($('#subTxt').value);
+$('#sfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();$('#subTxt').value=t;applySubs(t)};
+
+// ---------- sync loop ----------
+function find(t){let lo=0,hi=cues.length-1,a=-1;while(lo<=hi){const m=(lo+hi)>>1;if(cues[m].s<=t){a=m;lo=m+1}else hi=m-1}
+  if(a>=0&&t>cues[a].e+0.3&&cues[a+1]&&t<cues[a+1].s)return a; return a}
+setInterval(()=>{
+  if(!P||!cues.length)return;
+  const t=P.time()+S.off;
+  if(loopEnd!=null&&t>=loopEnd){const c=cues[cur];if(S.loop&&c){P.seek(c.s-S.off)}else{loopEnd=null}}
+  if(pauseAt!=null&&t>=pauseAt){pauseAt=null;P.pause()}
+  const i=find(t);
+  if(i!==cur){
+    cur=i;renderSub();markCur(true);
+    if(S.eachPause&&!S.loop&&cues[cur])pauseAt=cues[cur].e-0.05;
+    if(S.loop&&cues[cur])loopEnd=cues[cur].e;
+  }
+},120);
+function go(i){if(!P||!cues[i])return;cur=i;renderSub();markCur(true);P.seek(cues[i].s-S.off);P.play();if(S.loop)loopEnd=cues[i].e}
+$('#prev').onclick=()=>go(Math.max(0,cur-1));
+$('#next').onclick=()=>go(Math.min(cues.length-1,cur+1));
+$('#rep').onclick=()=>go(Math.max(0,cur));
+
+// ---------- settings UI ----------
+function applySet(){
+  document.documentElement.style.setProperty('--fs',S.fs+'px');$('#fs').value=S.fs;
+  $('#offv').textContent=(S.off>0?'+':'')+S.off.toFixed(1)+'s';
+  $('#pos').value=S.pos;const sub=$('#sub');
+  if(S.pos==='over'){if(sub.parentNode!==$('#vid'))$('#vid').appendChild(sub);sub.classList.add('over')}else{if(sub.parentNode===$('#vid'))$('#vid').after(sub);sub.classList.remove('over')}
+  sub.classList.toggle('blur',S.hide);
+  for(const k of['hide','eachPause','loop','clickPause'])$('#'+k).classList.toggle('on',!!S[k]);
+  saveSet();
+}
+$('#fs').oninput=e=>{S.fs=+e.target.value;applySet()};
+$('#early').onclick=()=>{S.off=Math.round((S.off+.5)*10)/10;applySet()};
+$('#late').onclick=()=>{S.off=Math.round((S.off-.5)*10)/10;applySet()};
+$('#pos').onchange=e=>{S.pos=e.target.value;applySet()};
+for(const k of['hide','eachPause','loop','clickPause'])$('#'+k).onclick=()=>{S[k]=!S[k];if(k==='loop'){loopEnd=S.loop&&cues[cur]?cues[cur].e:null}applySet()};
+
+// ---------- word marking ----------
+let undo=null,tt=null;
+function toast(msg,fn){$('#tmsg').textContent=msg;undo=fn;$('#tundo').hidden=!fn;$('#toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('#toast').hidden=true,4000)}
+$('#tundo').onclick=()=>{if(undo)undo();$('#toast').hidden=true};
+function toggleWord(k,surface,ci){
+  if(words[k]){const old=words[k];delete words[k];saveWords();refreshMarks();toast(`已從生詞本移除「${surface}」`,()=>{words[k]=old;saveWords();refreshMarks()});return}
+  const c=cues[ci]||{t:'',s:0,e:0};
+  words[k]={w:surface.toLowerCase()===k?k:surface,ctx:c.t,s:c.s,e:c.e,src:sess.src,srcName:sess.name,mean:'',pos:'',add:Date.now(),ok:0,ng:0};
+  saveWords();refreshMarks();toast(`已加入「${surface}」`,()=>{delete words[k];saveWords();refreshMarks()});
+  if(S.clickPause&&P&&P.playing())P.pause();
+}
+function onWord(e){const w=e.target.closest('.w');if(!w)return;
+  const ce=w.closest('.cue');const ci=ce?+ce.dataset.i:cur;toggleWord(w.dataset.k,w.textContent,ci)}
+$('#sub').addEventListener('click',onWord);
+$('#tr').addEventListener('click',e=>{const ts=e.target.closest('.ts');if(ts){go(+ts.dataset.i);return}onWord(e)});
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,textarea,select'))return;
+  if(e.key==='Enter'&&e.target.classList.contains('w')){e.target.click();return}
+  if($('#v-watch').hidden)return;
+  if(e.key===' '&&P){e.preventDefault();P.playing()?P.pause():P.play()}
+  else if(e.key==='ArrowLeft')$('#prev').click();else if(e.key==='ArrowRight')$('#next').click();else if(e.key==='r'||e.key==='R')$('#rep').click();
+});
+
+// ---------- play a saved word's sentence ----------
+function playClip(en){
+  if(!P||en.src!==sess.src){toast(`請先在「觀看」載入原影片（${en.srcName||'未知'}）才能播放原句`);return false}
+  P.seek(en.s-S.off);P.play();pauseAt=en.e+0.2;return true;
+}
+
+// ---------- vocab view ----------
+function hl(ctx,w){const re=new RegExp(`\\b(${w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})\\b`,'gi');return esc(ctx).replace(re,'<mark>$1</mark>')}
+function renderVocab(){
+  const q=$('#vq').value.trim().toLowerCase();let L=Object.entries(words);
+  const n=L.length;
+  $('#vtitle').textContent=n?`生詞本 · ${n} 個字`:'生詞本';
+  $('#vsub').textContent=n?`已練習 ${L.filter(([,v])=>v.ok+v.ng).length} 個，${L.filter(([,v])=>!v.mean).length} 個還沒有中文意思`:'在「觀看」頁點字幕裡的單字，就會出現在這裡。';
+  if(q)L=L.filter(([k,v])=>k.includes(q)||(v.mean||'').toLowerCase().includes(q));
+  const srt=$('#vsort').value;
+  L.sort(srt==='az'?(a,b)=>a[0].localeCompare(b[0]):srt==='weak'?(a,b)=>(b[1].ng-b[1].ok)-(a[1].ng-a[1].ok):(a,b)=>b[1].add-a[1].add);
+  $('#vlist').innerHTML=L.map(([k,v])=>{const tot=v.ok+v.ng,p=tot?Math.round(v.ok/tot*100):0;return `<div class="vi" data-k="${esc(k)}">
+    <div class="top"><div><span class="word">${esc(v.w)}</span><span class="pos">${esc(v.pos)}</span></div><span class="hint">${tot?`答對 ${v.ok}/${tot}`:'未測驗'}</span></div>
+    <input type="text" class="mean" value="${esc(v.mean)}" placeholder="寫下中文意思">
+    <div class="ctx">${hl(v.ctx,v.w)}</div>
+    <div class="bar" title="答對率"><i style="width:${p}%"></i></div>
+    <div class="meta"><button class="play">▶ 原句</button><span>${esc(v.srcName||'')} ${fmt(v.s)}</span><span style="flex:1"></span><button class="del">刪除</button></div>
+  </div>`}).join('')||'';
+}
+$('#vq').oninput=renderVocab;$('#vsort').onchange=renderVocab;
+$('#vlist').addEventListener('change',e=>{if(e.target.classList.contains('mean')){const k=e.target.closest('.vi').dataset.k;words[k].mean=e.target.value.trim();saveWords()}});
+$('#vlist').addEventListener('click',e=>{const it=e.target.closest('.vi');if(!it)return;const k=it.dataset.k;
+  if(e.target.classList.contains('del')){const old=words[k];delete words[k];saveWords();renderVocab();refreshMarks();toast(`已刪除「${old.w}」`,()=>{words[k]=old;saveWords();renderVocab();refreshMarks()})}
+  if(e.target.classList.contains('play')){if(playClip(words[k]))show('watch')}});
+
+// export / import
+$('#exp').onclick=()=>{$('#dtxt').value=JSON.stringify(words,null,1);$('#dmsg').textContent='';$('#dlg').hidden=false};
+$('#dclose').onclick=()=>$('#dlg').hidden=true;
+$('#dcopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#dtxt').value);$('#dmsg').textContent='已複製。'}catch(e){$('#dtxt').select();$('#dmsg').textContent='請按 Ctrl+C / ⌘C 複製已選取的內容。'}};
+$('#dimp').onclick=()=>{try{const o=JSON.parse($('#dtxt').value);let n=0;for(const[k,v]of Object.entries(o)){if(v&&typeof v.w==='string'){words[k]=Object.assign({w:k,ctx:'',s:0,e:0,src:'',srcName:'',mean:'',pos:'',add:Date.now(),ok:0,ng:0},words[k],v);n++}}saveWords();renderVocab();refreshMarks();$('#dmsg').textContent=`已匯入 ${n} 個字。`}catch(e){$('#dmsg').textContent='格式不對，請貼上從這裡匯出的內容。'}};
+
+// Claude meanings (only where the page can ask Claude)
+let sample=null;
+if(window.claude&&claude.use)claude.use('sample').then(s=>{sample=s;if(s)$('#fill').hidden=false}).catch(()=>{});
+$('#fill').onclick=async()=>{
+  const miss=Object.entries(words).filter(([,v])=>!v.mean).slice(0,40);
+  if(!miss.length){toast('每個字都已經有中文意思了');return}
+  const b=$('#fill');b.disabled=true;b.textContent='查詢中…';
+  try{
+    const prompt=`You are helping a Traditional Chinese (Taiwan) speaker learn English. For each word, give its meaning AS USED in the sentence. Reply with JSON only: an array of {"k": the given key, "pos": short part of speech in Chinese like 名詞/動詞/形容詞/副詞/片語, "zh": concise Traditional Chinese meaning, max 12 characters}.\n\n`+JSON.stringify(miss.map(([k,v])=>({k,word:v.w,sentence:v.ctx})));
+    const r=await sample.json(prompt,{modelTier:'quick'});
+    let n=0;for(const x of (Array.isArray(r)?r:[])){if(x&&words[x.k]&&!words[x.k].mean){words[x.k].mean=String(x.zh||'');words[x.k].pos=String(x.pos||'');n++}}
+    saveWords();renderVocab();toast(`已補上 ${n} 個字的意思`);
+  }catch(e){toast(e&&e.code==='rate_limited'?'查詢太頻繁，請稍後再試':'目前無法查詢，請自己填寫意思')}
+  b.disabled=false;b.textContent='用 Claude 補上中文意思';
+};
+
+// ---------- quiz ----------
+const Q={list:[],i:0,ok:0,miss:[],types:store.get('yv.qtypes',['cloze','mean','listen']),n:10};
+function pickWords(n,only){
+  let L=Object.entries(words).filter(([k])=>!only||only.includes(k));
+  // weight: weak and unpracticed words first, with some randomness
+  L=L.map(([k,v])=>[k,v,(v.ng-v.ok)*2+(v.ok+v.ng?0:3)+Math.random()*3]).sort((a,b)=>b[2]-a[2]);
+  return L.slice(0,n).map(x=>x[0]);
+}
+function quizHome(){
+  const n=Object.keys(words).length,withMean=Object.values(words).filter(v=>v.mean).length;
+  const T=[['cloze','克漏字','看原句，填入空格裡的單字'],['mean','選意思','看單字和例句，選出正確的中文意思（需要至少 4 個字有中文意思）'],['listen','聽寫','播放原句，拼出聽到的生詞（需載入原影片）']];
+  $('#quiz').innerHTML=`<div class="vhead"><div><h2>生詞測驗</h2><p class="hint">${n?`生詞本裡有 ${n} 個字，${withMean} 個有中文意思。答錯的字之後會更常出現。`:'生詞本還是空的。先到「觀看」頁點幾個字幕裡的單字吧。'}</p></div></div>
+  <div class="modes">${T.map(([id,nm,d])=>`<label><input type="checkbox" value="${id}" ${Q.types.includes(id)?'checked':''}><span><b>${nm}</b><br><span class="hint">${d}</span></span></label>`).join('')}</div>
+  <div class="row"><label class="row">題數 <select id="qn" style="width:auto">${[5,10,20,50].map(x=>`<option ${x===Q.n?'selected':''}>${x}</option>`).join('')}</select></label><button class="pri" id="qstart" ${n?'':'disabled'}>開始測驗</button></div>`;
+  for(const c of document.querySelectorAll('.modes input'))c.onchange=()=>{Q.types=[...document.querySelectorAll('.modes input:checked')].map(x=>x.value);store.set('yv.qtypes',Q.types)};
+  $('#qn').onchange=e=>Q.n=+e.target.value;
+  $('#qstart').onclick=()=>startQuiz();
+}
+function typeFor(k){
+  const v=words[k],opts=[];
+  if(Q.types.includes('cloze')&&v.ctx&&new RegExp(`\\b${v.w.replace(/[^\w']/g,'')}\\b`,'i').test(v.ctx))opts.push('cloze');
+  if(Q.types.includes('mean')&&v.mean&&Object.values(words).filter(x=>x.mean&&x.mean!==v.mean).length>=3)opts.push('mean');
+  if(Q.types.includes('listen')&&P&&v.src===sess.src)opts.push('listen');
+  return opts[Math.floor(Math.random()*opts.length)]||null;
+}
+function startQuiz(only){
+  if(!Q.types.length){toast('請至少選一種題型');return}
+  const ks=pickWords(only?only.length:Q.n,only);
+  Q.list=ks.map(k=>({k,type:typeFor(k)})).filter(x=>x.type);Q.i=0;Q.ok=0;Q.miss=[];
+  if(!Q.list.length){toast('這些題型目前出不了題：選意思需要中文意思，聽寫需要先載入原影片。');return}
+  ask();
+}
+function ask(){
+  const q=Q.list[Q.i];if(!q)return done();
+  const v=words[q.k];let body='';
+  const head=`<div class="prog"><span>第 ${Q.i+1} / ${Q.list.length} 題</span><span>答對 ${Q.ok}</span></div>`;
+  if(q.type==='cloze'){
+    const re=new RegExp(`\\b${v.w.replace(/[^\w']/g,'')}\\b`,'i');
+    const [a,b]=[v.ctx.slice(0,v.ctx.search(re)),v.ctx.slice(v.ctx.search(re)+v.ctx.match(re)[0].length)];
+    body=`<div class="qtype">克漏字${v.mean?'　·　提示：'+esc(v.mean):''}</div><div class="qprompt">${esc(a)}<span class="blank"> ${esc(v.w[0])}… </span>${esc(b)}</div>${typeBox()}`;
+  }else if(q.type==='listen'){
+    body=`<div class="qtype">聽寫　·　聽原句，拼出生詞${v.mean?'（意思：'+esc(v.mean)+'）':''}</div><div class="row" style="margin:12px 0 16px"><button id="qplay">▶ 播放原句</button><span class="hint">影片在「觀看」頁播放，聲音會照常出來。</span></div>${typeBox()}`;
+  }else{
+    const others=[...new Set(Object.values(words).filter(x=>x.mean&&x.mean!==v.mean).map(x=>x.mean))].sort(()=>Math.random()-.5).slice(0,3);
+    const opts=[v.mean,...others].sort(()=>Math.random()-.5);
+    body=`<div class="qtype">選意思</div><div class="qword">${esc(v.w)}</div><div class="qprompt" style="font-size:17px;color:var(--mute)">${hl(v.ctx,v.w)}</div><div class="opts">${opts.map(o=>`<button data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div><div class="fb" id="fb"></div><div class="row" style="margin-top:12px" hidden id="nx"><button class="pri" id="qnext">下一題</button></div>`;
+  }
+  $('#quiz').innerHTML=`<div class="qbox">${head}${body}</div><p class="hint" style="text-align:center;margin-top:10px"><button id="qquit">結束測驗</button></p>`;
+  $('#qquit').onclick=done;
+  if(q.type==='listen'){$('#qplay').onclick=()=>playClip(v);playClip(v)}
+  if(q.type==='mean'){for(const b of document.querySelectorAll('.opts button'))b.onclick=()=>{
+      const ok=b.dataset.o===v.mean;for(const x of document.querySelectorAll('.opts button')){x.disabled=true;if(x.dataset.o===v.mean)x.classList.add('ok')}if(!ok)b.classList.add('no');grade(ok,v)}}
+  else{const inp=$('#qin');inp.focus();$('#qform').onsubmit=e=>{e.preventDefault();if($('#nx').hidden){const ok=inp.value.trim().toLowerCase().replace(/’/g,"'")===v.w.toLowerCase();inp.disabled=true;grade(ok,v)}else next()}}
+}
+const typeBox=()=>`<form id="qform" class="row"><input type="text" id="qin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="輸入單字後按 Enter"><button class="pri">確認</button></form><div class="fb" id="fb"></div><div class="row" style="margin-top:12px" hidden id="nx"><button class="pri" id="qnext">下一題</button></div>`;
+function grade(ok,v){
+  const k=Q.list[Q.i].k;
+  words[k][ok?'ok':'ng']++;words[k].last=Date.now();saveWords();
+  if(ok)Q.ok++;else Q.miss.push(Q.list[Q.i].k);
+  const fb=$('#fb');fb.className='fb '+(ok?'ok':'no');fb.textContent=ok?'答對了！':`答案是「${v.w}」${v.mean?'：'+v.mean:''}`;
+  $('#nx').hidden=false;$('#qnext').onclick=next;$('#qnext').focus();
+}
+function next(){Q.i++;ask()}
+function done(){
+  const tot=Q.i+(Q.list[Q.i]&&!$('#nx')?.hidden?1:0),miss=[...new Set(Q.miss)];
+  $('#quiz').innerHTML=`<div class="qbox"><div class="qtype">測驗結果</div><div class="big">${Q.ok} / ${Math.max(tot,Q.ok)}</div>
+  ${miss.length?`<p>需要再複習：</p><p>${miss.map(k=>`<b style="background:var(--mark);color:var(--markink);padding:2px 8px;border-radius:6px;margin:0 4px 6px 0;display:inline-block">${esc(words[k]?.w||k)}</b>`).join('')}</p>`:'<p>全部答對，做得好！</p>'}
+  <div class="row" style="margin-top:16px">${miss.length?'<button class="pri" id="qre">只考答錯的</button>':''}<button id="qagain">再來一輪</button><button id="qhome">換題型</button></div></div>`;
+  if(miss.length)$('#qre').onclick=()=>startQuiz(miss);
+  $('#qagain').onclick=()=>startQuiz();$('#qhome').onclick=quizHome;
+}
+
+// ---------- restore ----------
+applySet();saveWords();
+if(sess.subs){$('#subTxt').value=sess.subs;applySubs(sess.subs,true)}
+if(sess.src.startsWith('yt:')){$('#url').value='https://www.youtube.com/watch?v='+sess.src.slice(3);loadYt(sess.src.slice(3))}
+else if(sess.src.startsWith('file:'))$('#vmsg').textContent=`上次看的是本機影片「${sess.name}」，請再選一次檔案。`;
+}
+</script>
+</body>
+</html>
