@@ -42,7 +42,7 @@ main{max-width:1240px;margin:auto;padding:16px}
 .sub .zh{font-family:"Noto Sans TC",sans-serif;font-size:.78em;color:#ffe9a8}
 .sub .zblur{filter:blur(7px);cursor:pointer}.sub .zblur:hover{filter:none}
 .tzh{display:block;color:var(--mute);font-family:"Noto Sans TC",sans-serif;font-size:14px}
-.sub.over{position:absolute;left:0;right:0;bottom:var(--ob,6%);min-height:0;pointer-events:none;z-index:2}
+.vid>.sub.over{position:absolute;top:auto;left:0;right:0;bottom:var(--ob,6%);width:auto;height:auto;min-height:0;pointer-events:none;z-index:2}
 .sub.over .line{pointer-events:auto;background:rgba(0,0,0,var(--sbg,.6));padding:.1em .4em;border-radius:6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .sub.blur .line:not(.zh){filter:blur(8px)}.sub.blur .line:hover{filter:none}
 .w{cursor:pointer;border-radius:4px;padding:0 1px;transition:background .12s}
@@ -305,7 +305,9 @@ function markCur(scroll){
 function refreshMarks(){for(const e of document.querySelectorAll('.w'))e.classList.toggle('saved',!!words[e.dataset.k])}
 
 // ---------- players ----------
-function clearVid(){if(P&&P.destroy)P.destroy();P=null;$('#vid').innerHTML=''}
+// 換影片時只清掉播放器，保留疊在影片上的字幕框
+function setVid(html){const v=$('#vid'),sub=$('#sub');for(const n of[...v.childNodes])if(n!==sub)n.remove();if(html)v.insertAdjacentHTML('afterbegin',html)}
+function clearVid(){if(P&&P.destroy)P.destroy();P=null;setVid('')}
 const ytId=u=>{const m=String(u).match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(u.trim())?u.trim():null)};
 let ytReady=null;
 function loadYTApi(){if(ytReady)return ytReady;ytReady=new Promise((res,rej)=>{
@@ -316,8 +318,8 @@ async function loadYt(id,auto){
   $('#vmsg').textContent='載入中…';
   try{await loadYTApi()}catch(e){
     $('#vmsg').textContent='這個頁面所在的環境擋住了 YouTube 播放器。請改用已部署在網站上的版本，或先下載影片、用「電腦裡的影片檔」播放。';
-    $('#vid').innerHTML='<div class="empty">YouTube 播放器無法在這裡載入。</div>';return}
-  clearVid();const d=document.createElement('div');d.id='yt';$('#vid').appendChild(d);
+    setVid('<div class="empty">YouTube 播放器無法在這裡載入。</div>');return}
+  clearVid();const d=document.createElement('div');d.id='yt';$('#vid').prepend(d);
   const saved=hGet('yt:'+id);
   const pl=new YT.Player('yt',{videoId:id,playerVars:{cc_load_policy:0,rel:0,modestbranding:1,playsinline:1,start:saved&&saved.pos>5?Math.floor(saved.pos-2):0},events:{onReady:()=>{$('#vmsg').textContent='';const t=pl.getVideoData&&pl.getVideoData().title;if(t)hPut('yt:'+id,{title:t,name:id})},onError:e=>{$('#vmsg').textContent='這支影片無法嵌入播放（錯誤 '+e.data+'），可能是上傳者關閉了嵌入。'}}});
   P={time:()=>pl.getCurrentTime?pl.getCurrentTime():0,seek:t=>pl.seekTo(Math.max(0,t),true),play:()=>pl.playVideo(),pause:()=>pl.pauseVideo(),playing:()=>pl.getPlayerState&&pl.getPlayerState()===1,destroy:()=>pl.destroy()};
@@ -332,7 +334,7 @@ function afterLoad(saved,base){
 }
 let auto=false;
 function loadFile(f){
-  clearVid();const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(f);$('#vid').appendChild(v);
+  clearVid();const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(f);$('#vid').prepend(v);
   P={time:()=>v.currentTime,seek:t=>{v.currentTime=Math.max(0,t)},play:()=>v.play().catch(()=>{}),pause:()=>v.pause(),playing:()=>!v.paused,destroy:()=>URL.revokeObjectURL(v.src)};
   const saved=hGet('file:'+f.name);
   if(saved&&saved.pos>5)v.addEventListener('loadedmetadata',()=>{v.currentTime=saved.pos-2},{once:true});
@@ -347,7 +349,7 @@ $('#hist').addEventListener('click',e=>{
 function openHist(h){
   if(h.subs){$('#subTxt').value=h.subs}
   if(h.src.startsWith('yt:')){$('#url').value='https://www.youtube.com/watch?v='+h.src.slice(3);loadYt(h.src.slice(3))}
-  else{sess.src=h.src;sess.name=h.name;store.set('yv.sess',sess);clearVid();$('#vid').innerHTML='<div class="empty">請在右邊「電腦裡的影片檔」重新選擇「'+esc(h.name)+'」。</div>';$('#vmsg').textContent='本機影片需要再選一次檔案，字幕已經載入。';if(h.subs)applySubs(h.subs,true);renderHist()}
+  else{sess.src=h.src;sess.name=h.name;store.set('yv.sess',sess);clearVid();setVid('<div class="empty">請在右邊「電腦裡的影片檔」重新選擇「'+esc(h.name)+'」。</div>');$('#vmsg').textContent='本機影片需要再選一次檔案，字幕已經載入。';if(h.subs)applySubs(h.subs,true);renderHist()}
 }
 $('#loadYt').onclick=()=>{const id=ytId($('#url').value);if(!id){$('#vmsg').textContent='看不出這是 YouTube 網址，請再確認一次。';return}loadYt(id)};
 $('#url').onkeydown=e=>{if(e.key==='Enter')$('#loadYt').click()};
