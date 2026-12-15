@@ -125,6 +125,11 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 .pbar[hidden],.warn[hidden]{display:none}
 .warn{background:light-dark(#fff3c4,#2b2716);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:10px}
 .warn code{font-size:13px;background:light-dark(#fff,#1c1e23);padding:1px 5px;border-radius:4px}
+body.wide main,body.wide .hd{max-width:none}
+body.wide .watch{grid-template-columns:minmax(0,2.4fr) minmax(320px,1fr)}
+@media(max-width:900px){body.wide .watch{grid-template-columns:minmax(0,1fr)}}
+nav button#wideBtn{margin-left:6px}
+nav button#wideBtn.on{background:#33363d;color:#fff}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -136,6 +141,7 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
     <button role="tab" id="t-trans" aria-selected="false" data-v="trans">逐字稿</button>
     <button role="tab" id="t-vocab" aria-selected="false" data-v="vocab">生詞本 <span id="cnt">0</span></button>
     <button role="tab" id="t-quiz" aria-selected="false" data-v="quiz">測驗</button>
+    <button id="wideBtn" title="讓畫面佔滿整個視窗寬度">⇔ 全寬</button>
   </nav>
 </div></header>
 
@@ -315,11 +321,14 @@ let cues=[],cur=-1,P=null,loopEnd=null,pauseAt=null;
 const saveSet=()=>store.set('yv.set',S),saveWords=()=>{store.set('yv.words',words);$('#cnt').textContent=Object.keys(words).length};
 
 // ---------- tabs ----------
-function show(v){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);
+function show(v){for(const b of document.querySelectorAll('nav button[data-v]'))b.setAttribute('aria-selected',b.dataset.v===v);
   for(const s of document.querySelectorAll('.view'))s.hidden=s.id!=='v-'+v;
   if(v==='vocab')renderVocab();if(v==='quiz')quizHome();if(v==='trans')tBoot();
   history.replaceState(null,'',v==='watch'?location.pathname+location.search:'#'+v)}
-for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
+for(const b of document.querySelectorAll('nav button[data-v]'))b.onclick=()=>show(b.dataset.v);
+let wide=store.get('yv.wide',false);
+function applyWide(){document.body.classList.toggle('wide',wide);$('#wideBtn').classList.toggle('on',wide);$('#wideBtn').textContent=wide?'⇔ 一般寬度':'⇔ 全寬'}
+$('#wideBtn').onclick=()=>{wide=!wide;store.set('yv.wide',wide);applyWide()};applyWide();
 
 // ---------- subtitle parsing ----------
 const tsec=s=>{s=s.trim().replace(',','.');const p=s.split(':').map(Number);return p.reduce((a,b)=>a*60+b,0)};
