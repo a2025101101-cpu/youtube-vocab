@@ -32,7 +32,7 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # index.html 可以放在 server.py 旁邊，或上一層（repo 的 tools/ 結構）
@@ -68,7 +68,7 @@ def update(job, **kw):
 
 
 def public(job):
-    keys = ("id", "url", "title", "lang", "status", "stage", "pct", "msg", "video", "at", "src")
+    keys = ("id", "url", "title", "lang", "status", "stage", "pct", "msg", "video", "at", "src", "local")
     return {k: job.get(k) for k in keys}
 
 
@@ -208,11 +208,14 @@ def transcribe(job, video, want):
 def run(job):
     d = job_dir(job["id"])
     try:
-        update(job, status="working", stage="下載", pct=0, msg="開始下載…")
-        title, video = download(job)
-        update(job, title=title or job["url"], video=os.path.basename(video))
+        if job.get("local"):  # 從網頁上傳的本機影片，已經存在暫存區
+            video = os.path.join(d, job["video"])
+        else:
+            update(job, status="working", stage="下載", pct=0, msg="開始下載…")
+            title, video = download(job)
+            update(job, title=title or job["url"], video=os.path.basename(video))
         with work_lock:
-            lang, path = pick_subs(d, job["lang"])
+            lang, path = (None, None) if job.get("local") else pick_subs(d, job["lang"])
             if path:
                 cues, src = read_srt(path), "字幕"
                 update(job, stage="字幕", msg="使用影片附的字幕")
@@ -257,6 +260,45 @@ def start(url, lang):
         j = {"id": jid, "url": url, "lang": lang, "title": "", "status": "queued", "stage": "排隊", "pct": 0, "msg": "", "video": "", "at": time.time()}
         jobs[jid] = j
     save(j)
+    threading.Thread(target=run, args=(j,), daemon=True).start()
+    return j
+
+
+def start_local(name, lang, size, rfile):
+    """接收網頁上傳的本機影片檔，存到暫存區後開始辨識。"""
+    name = os.path.basename(name.replace("\\", "/")).strip() or "video.mp4"
+    ext = os.path.splitext(name)[1].lower()
+    ext = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".mp4"
+    jid = job_id(f"file:{name}:{size}|{lang}")
+    with lock:
+        j = jobs.get(jid)
+        busy = j and j.get("status") in ("working", "queued", "done")
+    if busy:
+        left = size
+        while left > 0:  # 已經有了：把上傳內容讀掉就好
+            b = rfile.read(min(1 << 20, left))
+            if not b:
+                break
+            left -= len(b)
+        return j
+    d = job_dir(jid)
+    os.makedirs(d, exist_ok=True)
+    j = {"id": jid, "url": "本機檔案：" + name, "lang": lang, "title": os.path.splitext(name)[0], "status": "working",
+         "stage": "複製", "pct": 0, "msg": "複製影片到暫存區…", "video": "video" + ext, "local": True, "at": time.time()}
+    with lock:
+        jobs[jid] = j
+    left = size
+    with open(os.path.join(d, j["video"]), "wb") as f:
+        while left > 0:
+            b = rfile.read(min(1 << 20, left))
+            if not b:
+                break
+            f.write(b)
+            left -= len(b)
+    if left:
+        update(j, status="error", msg="上傳中斷，請再選一次檔案。")
+        return j
+    update(j, status="queued", stage="排隊", pct=0, msg="")
     threading.Thread(target=run, args=(j,), daemon=True).start()
     return j
 
@@ -316,6 +358,17 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.ok_host():
             return
+        u = urlparse(self.path)
+        if u.path == "/api/upload":
+            if (self.headers.get("Content-Type") or "") != "application/octet-stream":
+                return self.send_json({"error": "格式錯誤"}, 415)
+            q = parse_qs(u.query)
+            lang = (q.get("lang") or ["auto"])[0]
+            lang = lang if lang in ("auto", "en", "zh") else "auto"
+            size = int(self.headers.get("Content-Length") or 0)
+            if size <= 0:
+                return self.send_json({"error": "檔案是空的"}, 400)
+            return self.send_json(public(start_local((q.get("name") or [""])[0], lang, size, self.rfile)))
         if (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
             return self.send_json({"error": "需要 JSON"}, 415)
         n = int(self.headers.get("Content-Length") or 0)

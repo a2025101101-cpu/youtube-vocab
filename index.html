@@ -206,7 +206,7 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
   <div class="watch">
     <div>
       <div class="stage">
-        <div class="vid" id="tvid"><div class="empty">在右邊貼上影片網址，下載完成後影片會出現在這裡。</div></div>
+        <div class="vid" id="tvid"><div class="empty">在右邊貼上影片網址或選電腦裡的影片檔，完成後影片會出現在這裡。</div></div>
         <div class="sub" id="tsub"></div>
         <div class="ctl">
           <div class="grp">
@@ -234,12 +234,13 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 
     <div class="side">
       <div class="card">
-        <h2>影片網址</h2>
+        <h2>影片來源</h2>
         <div id="tsrv" class="warn" hidden></div>
         <div class="row"><input type="url" id="turl" placeholder="貼上影片網址（YouTube 或其他網站）"></div>
+        <div class="row" style="margin-top:8px"><span class="hint">或選電腦裡的影片檔：</span><input type="file" id="tfile" accept="video/*,audio/*" style="flex:1 1 160px"></div>
         <div class="row" style="margin-top:8px">
           <label class="row" style="flex:1 1 auto">影片語言 <select id="tlang" style="width:auto"><option value="auto">自動辨識</option><option value="en">英文</option><option value="zh">中文</option></select></label>
-          <button class="pri" id="tgo">下載並產生逐字稿</button>
+          <button class="pri" id="tgo">產生逐字稿</button>
         </div>
         <div class="pbar" id="tbar" hidden><i style="width:0"></i></div>
         <p class="hint" id="tmsg2"></p>
@@ -675,9 +676,25 @@ $('#tlist').addEventListener('click',async e=>{
     tList();toast(`已刪除「${name}」`);
   }
 });
+$('#turl').oninput=()=>{if($('#turl').value.trim())$('#tfile').value=''};
+$('#tfile').onchange=()=>{if($('#tfile').files[0])$('#turl').value=''};
+function tUpload(f){
+  $('#tgo').disabled=true;$('#tbar').hidden=false;$('#tbar i').style.width='0%';
+  const x=new XMLHttpRequest();
+  x.open('POST',`/api/upload?lang=${encodeURIComponent($('#tlang').value)}&name=${encodeURIComponent(f.name)}`);
+  x.setRequestHeader('Content-Type','application/octet-stream');
+  x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;$('#tbar i').style.width=p+'%';$('#tmsg2').textContent=`複製影片到暫存區：${Math.round(p)}%`}};
+  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
+    if(x.status!==200||!j.id){$('#tmsg2').textContent='無法開始：'+(j.error||'HTTP '+x.status);$('#tgo').disabled=false;$('#tbar').hidden=true;return}
+    $('#tfile').value='';tWatch(j.id)};
+  x.onerror=()=>{$('#tmsg2').textContent='上傳失敗，請確認小程式還開著。';$('#tgo').disabled=false;$('#tbar').hidden=true};
+  x.send(f);
+}
 $('#tgo').onclick=async()=>{
+  const f=$('#tfile').files[0];
+  if(f&&!$('#turl').value.trim())return tUpload(f);
   const url=$('#turl').value.trim();
-  if(!/^https?:\/\/\S+$/.test(url)){$('#tmsg2').textContent='請貼上 http:// 或 https:// 開頭的影片網址。';return}
+  if(!/^https?:\/\/\S+$/.test(url)){$('#tmsg2').textContent='請貼上 http:// 或 https:// 開頭的影片網址，或選一個電腦裡的影片檔。';return}
   $('#tgo').disabled=true;
   try{const j=await api('/api/jobs',{url,lang:$('#tlang').value});tWatch(j.id)}
   catch(e){$('#tmsg2').textContent='無法開始：'+e.message;$('#tgo').disabled=false}
@@ -705,7 +722,7 @@ async function tOpen(id,quiet){
   const d=dl.find(x=>x.id===id);
   if(d){tLoad(Object.assign({},d,{video:''}));if(!quiet)$('#tmsg2').textContent=API?'暫存區裡已經沒有這部影片，只能閱讀逐字稿；重新貼上網址可以再下載。':'小程式沒有開，只能閱讀逐字稿。'}
 }
-function tClose(){if(TP)TP.destroy();TP=null;T.id='';T.src='';T.cues=[];T.cur=-1;$('#tvid').innerHTML='<div class="empty">在右邊貼上影片網址，下載完成後影片會出現在這裡。</div>';tRender();tSub()}
+function tClose(){if(TP)TP.destroy();TP=null;T.id='';T.src='';T.cues=[];T.cur=-1;$('#tvid').innerHTML='<div class="empty">在右邊貼上影片網址或選電腦裡的影片檔，完成後影片會出現在這裡。</div>';tRender();tSub()}
 function tLoad(j){
   if(TP)TP.destroy();TP=null;
   const old=dl.find(x=>x.id===j.id)||{};
@@ -718,7 +735,7 @@ function tLoad(j){
     if(old.pos>5)v.addEventListener('loadedmetadata',()=>{v.currentTime=old.pos-2},{once:true});
     TP={time:()=>v.currentTime,seek:t=>{v.currentTime=Math.max(0,t)},play:()=>v.play().catch(()=>{}),pause:()=>v.pause(),playing:()=>!v.paused,destroy:()=>{v.pause();v.removeAttribute('src');v.load()}};
   }else $('#tvid').innerHTML='<div class="empty">沒有影片檔（小程式沒開或暫存區已刪除），只能閱讀逐字稿。</div>';
-  $('#turl').value=j.url||'';
+  $('#turl').value=/^https?:/.test(j.url||'')?j.url:'';
   tRender();tSub();tList();
 }
 function tRender(){
