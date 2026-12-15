@@ -35,7 +35,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+# index.html 可以放在 server.py 旁邊，或上一層（repo 的 tools/ 結構）
+INDEX = next((p for p in (os.path.join(HERE, "index.html"), os.path.join(os.path.dirname(HERE), "index.html")) if os.path.exists(p)),
+             os.path.join(os.path.dirname(HERE), "index.html"))
 sys.path.insert(0, HERE)
 TMP = os.environ.get("YV_TMP") or os.path.join(tempfile.gettempdir(), "youtube-vocab")
 CJK = re.compile(r"[㐀-鿿豈-﫿]")
@@ -288,7 +290,7 @@ class H(BaseHTTPRequestHandler):
             return
         path = unquote(urlparse(self.path).path)
         if path in ("/", "/index.html"):
-            return self.send_file(os.path.join(ROOT, "index.html"))
+            return self.send_file(INDEX)
         if path == "/api/ping":
             return self.send_json({"ok": True, "tmp": TMP})
         if path == "/api/jobs":
