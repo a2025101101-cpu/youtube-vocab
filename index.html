@@ -109,6 +109,22 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 .dlg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:30;padding:16px}
 .dlg[hidden]{display:none}
 .dlg .card{width:min(640px,100%)}
+.tread{max-height:min(72vh,780px);overflow-y:auto;padding:4px 2px;font-family:"Atkinson Hyperlegible","Noto Sans TC",sans-serif;font-size:18px;line-height:1.8}
+.tread p{margin:0 0 1em}
+.tread .w.saved{color:var(--markink)}
+.tsent{cursor:pointer;border-radius:6px}
+.tsent:hover,.tc:hover{background:light-dark(#f3eee2,#24262b)}
+.tsent.cur,.tc.cur,.tc.cur:hover{background:light-dark(#fff3c4,#2b2716)}
+.tc{display:grid;grid-template-columns:3.6em minmax(0,1fr);gap:4px 10px;padding:8px;border-radius:10px;cursor:pointer}
+.tc .ts{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;padding-top:4px}
+.tc .x{display:block;color:var(--mute);font-size:15px;line-height:1.6}
+.thead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.thead h2{margin:0}
+.thead select{width:auto;padding:8px 10px}
+.pbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}.pbar i{display:block;height:100%;background:var(--acc);transition:width .3s}
+.pbar[hidden],.warn[hidden]{display:none}
+.warn{background:light-dark(#fff3c4,#2b2716);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:10px}
+.warn code{font-size:13px;background:light-dark(#fff,#1c1e23);padding:1px 5px;border-radius:4px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -117,6 +133,7 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
   <h1>看片學<b>單字</b></h1>
   <nav role="tablist">
     <button role="tab" id="t-watch" aria-selected="true" data-v="watch">觀看</button>
+    <button role="tab" id="t-trans" aria-selected="false" data-v="trans">逐字稿</button>
     <button role="tab" id="t-vocab" aria-selected="false" data-v="vocab">生詞本 <span id="cnt">0</span></button>
     <button role="tab" id="t-quiz" aria-selected="false" data-v="quiz">測驗</button>
   </nav>
@@ -185,6 +202,56 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
   </div>
 </section>
 
+<section class="view" id="v-trans" hidden>
+  <div class="watch">
+    <div>
+      <div class="stage">
+        <div class="vid" id="tvid"><div class="empty">在右邊貼上影片網址，下載完成後影片會出現在這裡。</div></div>
+        <div class="sub" id="tsub"></div>
+        <div class="ctl">
+          <div class="grp">
+            <button id="tprev" title="上一句（←）">◀ 上一句</button>
+            <button id="trep" title="重播這句（R）">↻ 重播這句</button>
+            <button id="tnext" title="下一句（→）">下一句 ▶</button>
+          </div>
+          <div class="grp">
+            <button id="tfollow" title="播放時逐字稿自動捲到目前這句">跟著捲動</button>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="thead">
+          <div><h2 id="ttitle">整篇逐字稿</h2><p class="hint" id="tinfo" style="margin:2px 0 0"></p></div>
+          <div class="row">
+            <select id="tmode" aria-label="顯示方式"><option value="bi">逐句中英對照</option><option value="en">整篇閱讀（英文）</option><option value="zh">整篇閱讀（中文）</option></select>
+            <button id="txt" disabled>匯出 txt</button>
+            <button id="docx" disabled>匯出 Word</button>
+          </div>
+        </div>
+        <div class="tread" id="tread"><p class="hint">下載完成後，整篇逐字稿會出現在這裡。點句子會跳到影片那一段並播放；點英文單字會存進生詞本，影片也會停在那一句，按「重播這句」就能聽。</p></div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h2>影片網址</h2>
+        <div id="tsrv" class="warn" hidden></div>
+        <div class="row"><input type="url" id="turl" placeholder="貼上影片網址（YouTube 或其他網站）"></div>
+        <div class="row" style="margin-top:8px">
+          <label class="row" style="flex:1 1 auto">影片語言 <select id="tlang" style="width:auto"><option value="auto">自動辨識</option><option value="en">英文</option><option value="zh">中文</option></select></label>
+          <button class="pri" id="tgo">下載並產生逐字稿</button>
+        </div>
+        <div class="pbar" id="tbar" hidden><i style="width:0"></i></div>
+        <p class="hint" id="tmsg2"></p>
+      </div>
+      <div class="card">
+        <h2>暫存區的影片</h2>
+        <div id="tlist"><p class="hint">下載過的影片和逐字稿會列在這裡，點一下就能再打開。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="view" id="v-vocab" hidden>
   <div class="vhead">
     <div><h2 id="vtitle">生詞本</h2><p class="hint" id="vsub"></p></div>
@@ -248,7 +315,8 @@ const saveSet=()=>store.set('yv.set',S),saveWords=()=>{store.set('yv.words',word
 // ---------- tabs ----------
 function show(v){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);
   for(const s of document.querySelectorAll('.view'))s.hidden=s.id!=='v-'+v;
-  if(v==='vocab')renderVocab();if(v==='quiz')quizHome();}
+  if(v==='vocab')renderVocab();if(v==='quiz')quizHome();if(v==='trans')tBoot();
+  history.replaceState(null,'',v==='watch'?location.pathname+location.search:'#'+v)}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
 
 // ---------- subtitle parsing ----------
@@ -266,7 +334,7 @@ function parseSubs(txt){
       if(t||zh)out.push({s:tsec(m[1]),e:tsec(m[2]),t,zh});
     }
     // dedupe YouTube auto-caption rolling lines
-    const d=[];for(const c of out){const p=d[d.length-1];if(p&&p.t===c.t){p.e=c.e;continue}d.push(c)}
+    const d=[];for(const c of out){const p=d[d.length-1];if(p&&p.t===c.t&&p.zh===c.zh){p.e=c.e;continue}d.push(c)}
     return d;
   }
   // YouTube "show transcript" copy: timestamp lines followed by text
@@ -413,20 +481,24 @@ for(const k of['hide','eachPause','loop','clickPause'])$('#'+k).onclick=()=>{S[k
 let undo=null,tt=null;
 function toast(msg,fn){$('#tmsg').textContent=msg;undo=fn;$('#tundo').hidden=!fn;$('#toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('#toast').hidden=true,4000)}
 $('#tundo').onclick=()=>{if(undo)undo();$('#toast').hidden=true};
-function toggleWord(k,surface,ci){
+function toggleWord(k,surface,c,src,name,pl){
   if(words[k]){const old=words[k];delete words[k];saveWords();refreshMarks();toast(`已從生詞本移除「${surface}」`,()=>{words[k]=old;saveWords();refreshMarks()});return}
-  const c=cues[ci]||{t:'',s:0,e:0};
-  words[k]={w:surface.toLowerCase()===k?k:surface,ctx:c.t,zh:c.zh||'',s:c.s,e:c.e,src:sess.src,srcName:sess.name,mean:'',pos:'',add:Date.now(),ok:0,ng:0};
+  c=c||{t:'',s:0,e:0};
+  words[k]={w:surface.toLowerCase()===k?k:surface,ctx:c.t,zh:c.zh||'',s:c.s,e:c.e,src,srcName:name,mean:'',pos:'',add:Date.now(),ok:0,ng:0};
   saveWords();refreshMarks();toast(`已加入「${surface}」`,()=>{delete words[k];saveWords();refreshMarks()});
-  if(S.clickPause&&P&&P.playing())P.pause();
+  if(S.clickPause&&pl&&pl.playing())pl.pause();
 }
 function onWord(e){const w=e.target.closest('.w');if(!w)return;
-  const ce=w.closest('.cue');const ci=ce?+ce.dataset.i:cur;toggleWord(w.dataset.k,w.textContent,ci)}
+  const ce=w.closest('.cue');const ci=ce?+ce.dataset.i:cur;toggleWord(w.dataset.k,w.textContent,cues[ci],sess.src,sess.name,P)}
 $('#sub').addEventListener('click',onWord);
 $('#tr').addEventListener('click',e=>{const ts=e.target.closest('.ts');if(ts){go(+ts.dataset.i);return}onWord(e)});
 document.addEventListener('keydown',e=>{
   if(e.target.matches('input,textarea,select'))return;
   if(e.key==='Enter'&&e.target.classList.contains('w')){e.target.click();return}
+  if(!$('#v-trans').hidden){
+    if(e.key===' '&&TP){e.preventDefault();TP.playing()?TP.pause():TP.play()}
+    else if(e.key==='ArrowLeft')$('#tprev').click();else if(e.key==='ArrowRight')$('#tnext').click();else if(e.key==='r'||e.key==='R')$('#trep').click();
+    return}
   if($('#v-watch').hidden)return;
   if(e.key===' '&&P){e.preventDefault();P.playing()?P.pause():P.play()}
   else if(e.key==='ArrowLeft')$('#prev').click();else if(e.key==='ArrowRight')$('#next').click();else if(e.key==='r'||e.key==='R')$('#rep').click();
@@ -434,8 +506,10 @@ document.addEventListener('keydown',e=>{
 
 // ---------- play a saved word's sentence ----------
 function playClip(en){
+  if(TP&&en.src&&en.src===T.src){TP.seek(en.s);TP.play();tPauseAt=en.e+0.2;return 'trans'}
+  if(String(en.src).startsWith('dl:')){toast(`請先在「逐字稿」頁打開原影片（${en.srcName||'未知'}）才能播放原句`);return false}
   if(!P||en.src!==sess.src){toast(`請先在「觀看」載入原影片（${en.srcName||'未知'}）才能播放原句`);return false}
-  P.seek(en.s-S.off);P.play();pauseAt=en.e+0.2;return true;
+  P.seek(en.s-S.off);P.play();pauseAt=en.e+0.2;return 'watch';
 }
 
 // ---------- vocab view ----------
@@ -460,7 +534,7 @@ $('#vq').oninput=renderVocab;$('#vsort').onchange=renderVocab;
 $('#vlist').addEventListener('change',e=>{if(e.target.classList.contains('mean')){const k=e.target.closest('.vi').dataset.k;words[k].mean=e.target.value.trim();saveWords()}});
 $('#vlist').addEventListener('click',e=>{const it=e.target.closest('.vi');if(!it)return;const k=it.dataset.k;
   if(e.target.classList.contains('del')){const old=words[k];delete words[k];saveWords();renderVocab();refreshMarks();toast(`已刪除「${old.w}」`,()=>{words[k]=old;saveWords();renderVocab();refreshMarks()})}
-  if(e.target.classList.contains('play')){if(playClip(words[k]))show('watch')}});
+  if(e.target.classList.contains('play')){const v=playClip(words[k]);if(v)show(v)}});
 
 // export / import
 $('#exp').onclick=()=>{$('#dtxt').value=JSON.stringify(words,null,1);$('#dmsg').textContent='';$('#dlg').hidden=false};
@@ -494,7 +568,7 @@ function pickWords(n,only){
 }
 function quizHome(){
   const n=Object.keys(words).length,withMean=Object.values(words).filter(v=>v.mean).length;
-  const T=[['cloze','克漏字','看原句，填入空格裡的單字'],['mean','選意思','看單字和例句，選出正確的中文意思（需要至少 4 個字有中文意思）'],['listen','聽寫','播放原句，拼出聽到的生詞（需載入原影片）']];
+  const T=[['cloze','克漏字','看原句，填入空格裡的單字'],['mean','選意思','看單字和例句，選出正確的中文意思（需要至少 4 個字有中文意思）'],['listen','聽寫','播放原句，拼出聽到的生詞（需先打開原影片）']];
   $('#quiz').innerHTML=`<div class="vhead"><div><h2>生詞測驗</h2><p class="hint">${n?`生詞本裡有 ${n} 個字，${withMean} 個有中文意思。答錯的字之後會更常出現。`:'生詞本還是空的。先到「觀看」頁點幾個字幕裡的單字吧。'}</p></div></div>
   <div class="modes">${T.map(([id,nm,d])=>`<label><input type="checkbox" value="${id}" ${Q.types.includes(id)?'checked':''}><span><b>${nm}</b><br><span class="hint">${d}</span></span></label>`).join('')}</div>
   <div class="row"><label class="row">題數 <select id="qn" style="width:auto">${[5,10,20,50].map(x=>`<option ${x===Q.n?'selected':''}>${x}</option>`).join('')}</select></label><button class="pri" id="qstart" ${n?'':'disabled'}>開始測驗</button></div>`;
@@ -506,7 +580,7 @@ function typeFor(k){
   const v=words[k],opts=[];
   if(Q.types.includes('cloze')&&v.ctx&&new RegExp(`\\b${v.w.replace(/[^\w']/g,'')}\\b`,'i').test(v.ctx))opts.push('cloze');
   if(Q.types.includes('mean')&&v.mean&&Object.values(words).filter(x=>x.mean&&x.mean!==v.mean).length>=3)opts.push('mean');
-  if(Q.types.includes('listen')&&P&&v.src===sess.src)opts.push('listen');
+  if(Q.types.includes('listen')&&((P&&v.src===sess.src)||(TP&&v.src===T.src)))opts.push('listen');
   return opts[Math.floor(Math.random()*opts.length)]||null;
 }
 function startQuiz(only){
@@ -525,7 +599,7 @@ function ask(){
     const [a,b]=[v.ctx.slice(0,v.ctx.search(re)),v.ctx.slice(v.ctx.search(re)+v.ctx.match(re)[0].length)];
     body=`<div class="qtype">克漏字${v.mean?'　·　提示：'+esc(v.mean):''}</div><div class="qprompt">${esc(a)}<span class="blank"> ${esc(v.w[0])}… </span>${esc(b)}</div>${typeBox()}`;
   }else if(q.type==='listen'){
-    body=`<div class="qtype">聽寫　·　聽原句，拼出生詞${v.mean?'（意思：'+esc(v.mean)+'）':''}</div><div class="row" style="margin:12px 0 16px"><button id="qplay">▶ 播放原句</button><span class="hint">影片在「觀看」頁播放，聲音會照常出來。</span></div>${typeBox()}`;
+    body=`<div class="qtype">聽寫　·　聽原句，拼出生詞${v.mean?'（意思：'+esc(v.mean)+'）':''}</div><div class="row" style="margin:12px 0 16px"><button id="qplay">▶ 播放原句</button><span class="hint">影片在「觀看」或「逐字稿」頁播放，聲音會照常出來。</span></div>${typeBox()}`;
   }else{
     const others=[...new Set(Object.values(words).filter(x=>x.mean&&x.mean!==v.mean).map(x=>x.mean))].sort(()=>Math.random()-.5).slice(0,3);
     const opts=[v.mean,...others].sort(()=>Math.random()-.5);
@@ -556,12 +630,198 @@ function done(){
   $('#qagain').onclick=()=>startQuiz();$('#qhome').onclick=quizHome;
 }
 
+// ---------- 逐字稿頁：貼網址下載（需要本機 tools/server.py） ----------
+const T={id:'',src:'',title:'',url:'',lang:'',cues:[],cur:-1,mode:store.get('yv.tmode','bi'),follow:store.get('yv.tfollow',true)};
+let TP=null,tPauseAt=null,API=null,tBooted=false,tPoll=null;
+let dl=store.get('yv.dl',[]);   // 最近的逐字稿（含字幕文字），伺服器沒開也能閱讀、匯出
+const LANGN={en:'英文',zh:'中文'};
+async function api(path,body){
+  const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;
+}
+async function tBoot(){
+  if(tBooted)return;tBooted=true;
+  $('#tmode').value=T.mode;$('#tfollow').classList.toggle('on',T.follow);
+  if(/^https?:$/.test(location.protocol)){try{const r=await api('/api/ping');if(r.ok){API=r}}catch(e){}}
+  if(!API){
+    $('#tsrv').hidden=false;
+    $('#tsrv').innerHTML='這一頁要先在你的電腦上啟動小程式才能下載影片：<br><code>python tools/server.py</code><br>它會自動打開 <code>http://localhost:8765</code>，請在那個網址使用。已經下載過的逐字稿在下面仍然可以閱讀和匯出。';
+    $('#tgo').disabled=true;
+  }else $('#tmsg2').textContent='影片會存在暫存區：'+API.tmp;
+  await tList();
+  const last=dl[0];if(last&&!T.id)tOpen(last.id,true);
+}
+async function tList(){
+  let srv=[];
+  if(API){try{srv=await api('/api/jobs')}catch(e){}}
+  const ids=new Set(srv.map(j=>j.id));
+  const L=[...srv,...dl.filter(d=>!ids.has(d.id)).map(d=>Object.assign({status:'done',offline:true},d))];
+  const el=$('#tlist');
+  if(!L.length){el.innerHTML='<p class="hint">下載過的影片和逐字稿會列在這裡，點一下就能再打開。</p>';return}
+  el.innerHTML=L.map(j=>{const st=j.status==='done'?(j.offline?'只有逐字稿':(LANGN[j.lang]||j.lang||'')+(j.src?' · '+j.src:'')):j.status==='error'?'失敗：'+j.msg:'處理中 '+Math.round(j.pct||0)+'%';
+    return `<div class="hi${j.id===T.id?' now':''}"><div class="ttl" title="${esc(j.title||j.url)}">${esc(j.title||j.url)}</div>
+    <div class="hint">${esc(st)}</div>
+    <div class="acts">${j.status==='done'?`<button data-t="${j.id}" class="topen">開啟</button>`:''}<button data-t="${j.id}" class="tdel" title="${j.offline?'從清單移除':'從暫存區刪除影片和逐字稿'}">✕</button></div></div>`}).join('');
+  const w=srv.find(j=>j.status==='working'||j.status==='queued');if(w&&!tPoll)tWatch(w.id);
+}
+$('#tlist').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const id=b.dataset.t;
+  if(b.classList.contains('topen')){tOpen(id);return}
+  if(b.classList.contains('tdel')){
+    const d=dl.find(x=>x.id===id),name=d?(d.title||d.url):'這部影片';
+    if(API){try{await api(`/api/jobs/${id}/delete`,{})}catch(err){if(!/找不到/.test(err.message)){toast(err.message);return}}}
+    dl=dl.filter(x=>x.id!==id);store.set('yv.dl',dl);
+    if(T.id===id){tClose()}
+    tList();toast(`已刪除「${name}」`);
+  }
+});
+$('#tgo').onclick=async()=>{
+  const url=$('#turl').value.trim();
+  if(!/^https?:\/\/\S+$/.test(url)){$('#tmsg2').textContent='請貼上 http:// 或 https:// 開頭的影片網址。';return}
+  $('#tgo').disabled=true;
+  try{const j=await api('/api/jobs',{url,lang:$('#tlang').value});tWatch(j.id)}
+  catch(e){$('#tmsg2').textContent='無法開始：'+e.message;$('#tgo').disabled=false}
+};
+$('#turl').onkeydown=e=>{if(e.key==='Enter')$('#tgo').click()};
+function tWatch(id){
+  clearInterval(tPoll);$('#tbar').hidden=false;$('#tgo').disabled=true;
+  const tick=async()=>{
+    let j;try{j=await api('/api/jobs/'+id)}catch(e){$('#tmsg2').textContent='和小程式的連線中斷了：'+e.message;clearInterval(tPoll);tPoll=null;$('#tgo').disabled=false;return}
+    $('#tbar i').style.width=(j.pct||0)+'%';
+    $('#tmsg2').textContent=`${j.stage||''}${j.title?'「'+j.title+'」':''}：${j.msg||''}`;
+    if(j.status==='done'||j.status==='error'){
+      clearInterval(tPoll);tPoll=null;$('#tgo').disabled=false;$('#tbar').hidden=true;
+      if(j.status==='done'){tLoad(j);$('#tmsg2').textContent=`完成「${j.title}」，共 ${T.cues.length} 句（${j.src||''}，原文是${LANGN[j.lang]||j.lang}）。`}
+      else $('#tmsg2').textContent='失敗：'+j.msg;
+      tList();
+    }
+  };
+  tPoll=setInterval(tick,1000);tick();
+}
+async function tOpen(id,quiet){
+  let j=null;
+  if(API){try{j=await api('/api/jobs/'+id)}catch(e){}}
+  if(j&&j.status==='done')return tLoad(j);
+  const d=dl.find(x=>x.id===id);
+  if(d){tLoad(Object.assign({},d,{video:''}));if(!quiet)$('#tmsg2').textContent=API?'暫存區裡已經沒有這部影片，只能閱讀逐字稿；重新貼上網址可以再下載。':'小程式沒有開，只能閱讀逐字稿。'}
+}
+function tClose(){if(TP)TP.destroy();TP=null;T.id='';T.src='';T.cues=[];T.cur=-1;$('#tvid').innerHTML='<div class="empty">在右邊貼上影片網址，下載完成後影片會出現在這裡。</div>';tRender();tSub()}
+function tLoad(j){
+  if(TP)TP.destroy();TP=null;
+  const old=dl.find(x=>x.id===j.id)||{};
+  Object.assign(T,{id:j.id,src:'dl:'+j.id,title:j.title||j.url,url:j.url,lang:j.lang,cues:parseSubs(j.srt||''),cur:-1});
+  dl=[{id:j.id,url:j.url,title:T.title,lang:j.lang,src:j.src,srt:j.srt,pos:old.pos||0,at:Date.now()},...dl.filter(x=>x.id!==j.id)].slice(0,10);
+  store.set('yv.dl',dl);
+  if(j.video&&API){
+    const v=document.createElement('video');v.controls=true;v.playsInline=true;v.preload='metadata';v.src=`/media/${j.id}/${encodeURIComponent(j.video)}`;
+    $('#tvid').replaceChildren(v);
+    if(old.pos>5)v.addEventListener('loadedmetadata',()=>{v.currentTime=old.pos-2},{once:true});
+    TP={time:()=>v.currentTime,seek:t=>{v.currentTime=Math.max(0,t)},play:()=>v.play().catch(()=>{}),pause:()=>v.pause(),playing:()=>!v.paused,destroy:()=>{v.pause();v.removeAttribute('src');v.load()}};
+  }else $('#tvid').innerHTML='<div class="empty">沒有影片檔（小程式沒開或暫存區已刪除），只能閱讀逐字稿。</div>';
+  $('#turl').value=j.url||'';
+  tRender();tSub();tList();
+}
+function tRender(){
+  const el=$('#tread'),n=T.cues.length;
+  $('#txt').disabled=$('#docx').disabled=!n;
+  $('#ttitle').textContent=n?T.title:'整篇逐字稿';
+  $('#tinfo').textContent=n?`${n} 句 · ${fmt(T.cues[n-1].e)} · 原文是${LANGN[T.lang]||T.lang||'英文'}${T.url?' · '+T.url:''}`:'';
+  if(!n){el.innerHTML='<p class="hint">下載完成後，整篇逐字稿會出現在這裡。點句子會跳到影片那一段並播放；點英文單字會存進生詞本，影片也會停在那一句，按「重播這句」就能聽。</p>';return}
+  const zhFirst=T.lang==='zh';
+  if(T.mode==='bi'){
+    el.innerHTML=T.cues.map((c,i)=>{const en=c.t?`<span${zhFirst?' class="x"':''}>${tok(c.t)}</span>`:'',zh=c.zh?`<span${zhFirst?'':' class="x"'}>${esc(c.zh)}</span>`:'';
+      return `<div class="tc" data-i="${i}"><span class="ts">${fmt(c.s)}</span><span>${zhFirst?zh+en:en+zh}</span></div>`}).join('');
+  }else{
+    const key=T.mode==='en'?'t':'zh',sep=T.mode==='en'?' ':'';let h='<p>',k=0;
+    T.cues.forEach((c,i)=>{const p=T.cues[i-1];
+      if(p&&(c.s-p.e>2||(k>=6&&/[.!?。！？]["”']?$/.test(p[key]||''))||k>=12)){h+='</p><p>';k=0}
+      const txt=c[key]||'';if(!txt)return;k++;
+      h+=`<span class="tsent" data-i="${i}" title="${fmt(c.s)}">${key==='t'?tok(txt):esc(txt)}</span>${sep}`});
+    el.innerHTML=h+'</p>';
+  }
+  tMark(true);
+}
+function tSub(){const c=T.cues[T.cur];$('#tsub').innerHTML=c?(T.lang==='zh'?`<span class="line zh">${esc(c.zh||'')}</span><span class="line">${tok(c.t||'')}</span>`:`<span class="line">${tok(c.t||'')}</span>${c.zh?`<span class="line zh">${esc(c.zh)}</span>`:''}`):''}
+function tMark(scroll){
+  for(const e of document.querySelectorAll('#tread .cur'))e.classList.remove('cur');
+  const e=document.querySelector(`#tread [data-i="${T.cur}"]`);
+  if(e){e.classList.add('cur');if(scroll&&T.follow){const r=$('#tread');r.scrollTo({top:e.offsetTop-r.offsetTop-r.clientHeight/3,behavior:'smooth'})}}
+}
+function tFind(t){const C=T.cues;let lo=0,hi=C.length-1,a=-1;while(lo<=hi){const m=(lo+hi)>>1;if(C[m].s<=t){a=m;lo=m+1}else hi=m-1}return a}
+function tGo(i){if(!T.cues[i])return;T.cur=i;tSub();tMark(true);if(!TP){toast('沒有影片檔，只能閱讀逐字稿');return}TP.seek(T.cues[i].s);TP.play()}
+setInterval(()=>{
+  if(!TP||!T.cues.length)return;
+  const t=TP.time();
+  if(tPauseAt!=null&&t>=tPauseAt){tPauseAt=null;TP.pause()}
+  const i=tFind(t);if(i!==T.cur){T.cur=i;tSub();tMark(true)}
+},150);
+setInterval(()=>{if(TP&&TP.playing()){const d=dl.find(x=>x.id===T.id);if(d){d.pos=TP.time();store.set('yv.dl',dl)}}},5000);
+function tWord(e){const w=e.target.closest('.w');if(!w)return false;
+  const ce=w.closest('[data-i]'),i=ce?+ce.dataset.i:T.cur;toggleWord(w.dataset.k,w.textContent,T.cues[i],T.src,T.title,TP);
+  // 整篇閱讀時句子幾乎都是單字，所以點單字也順便把影片移到那一句（不自動播放），按「重播這句」就能聽
+  if(ce&&i!==T.cur&&T.cues[i]){T.cur=i;tSub();tMark(false);if(TP){if(TP.playing())TP.pause();TP.seek(T.cues[i].s)}}
+  return true}
+$('#tread').addEventListener('click',e=>{if(tWord(e))return;const s=e.target.closest('[data-i]');if(s)tGo(+s.dataset.i)});
+$('#tsub').addEventListener('click',tWord);
+$('#tprev').onclick=()=>tGo(Math.max(0,T.cur-1));
+$('#tnext').onclick=()=>tGo(Math.min(T.cues.length-1,T.cur+1));
+$('#trep').onclick=()=>tGo(Math.max(0,T.cur));
+$('#tfollow').onclick=()=>{T.follow=!T.follow;store.set('yv.tfollow',T.follow);$('#tfollow').classList.toggle('on',T.follow);if(T.follow)tMark(true)};
+$('#tmode').onchange=e=>{T.mode=e.target.value;store.set('yv.tmode',T.mode);tRender()};
+
+// ---------- 匯出 txt / Word ----------
+const fname=()=>(T.title||'逐字稿').replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,80)||'逐字稿';
+function saveBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function tLines(){const zhFirst=T.lang==='zh';return T.cues.map(c=>{const a=zhFirst?c.zh:c.t,b=zhFirst?c.t:c.zh;return{ts:fmt(c.s),a:a||'',b:b||''}})}
+$('#txt').onclick=()=>{
+  const L=tLines(),head=`${T.title}\n${T.url||''}\n\n`;
+  const body=T.mode==='bi'?L.map(l=>`[${l.ts}] ${l.a}${l.b?'\n        '+l.b:''}`).join('\n\n'):T.cues.map(c=>(T.mode==='en'?c.t:c.zh)||'').filter(Boolean).join(T.mode==='en'?' ':'');
+  saveBlob(new Blob(['﻿'+head+body+'\n'],{type:'text/plain;charset=utf-8'}),fname()+'.txt');
+};
+const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function zipStore(files,type){ // 不壓縮的 zip，足夠做 .docx
+  const enc=new TextEncoder(),parts=[],cent=[];let off=0;
+  for(const f of files){
+    const nm=enc.encode(f.name),d=enc.encode(f.data),crc=crc32(d);
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);
+    h.setUint32(14,crc,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);
+    parts.push(new Uint8Array(h.buffer),nm,d);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,0x21,true);
+    c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    cent.push(new Uint8Array(c.buffer),nm);
+    off+=30+nm.length+d.length;
+  }
+  const cs=cent.reduce((a,b)=>a+b.length,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cent,new Uint8Array(e.buffer)],{type});
+}
+$('#docx').onclick=()=>{
+  const x=s=>esc(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'');
+  const r=(t,o={})=>`<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Microsoft JhengHei"/>${o.b?'<w:b/>':''}${o.c?`<w:color w:val="${o.c}"/>`:''}<w:sz w:val="${o.sz||24}"/></w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
+  const p=(runs,after=0)=>`<w:p><w:pPr><w:spacing w:after="${after}"/></w:pPr>${runs}</w:p>`;
+  let body=p(r(T.title,{b:1,sz:36}),120)+(T.url?p(r(T.url,{c:'777777',sz:20}),240):'');
+  if(T.mode==='bi')body+=tLines().map(l=>p(r(l.ts+'  ',{c:'999999',sz:20})+r(l.a))+(l.b?p(r(l.b,{c:'666666',sz:22}),160):p('',160))).join('');
+  else{const key=T.mode==='en'?'t':'zh';let para=[],k=0;const out=[];
+    T.cues.forEach((c,i)=>{const pv=T.cues[i-1];if(pv&&(c.s-pv.e>2||(k>=6&&/[.!?。！？]["”']?$/.test(pv[key]||''))||k>=12)){out.push(para);para=[];k=0}if(c[key]){para.push(c[key]);k++}});
+    out.push(para);body+=out.filter(a=>a.length).map(a=>p(r(a.join(key==='t'?' ':'')),200)).join('')}
+  const doc=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  saveBlob(zipStore([
+    {name:'[Content_Types].xml',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'},
+    {name:'_rels/.rels',data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'},
+    {name:'word/document.xml',data:doc}
+  ],'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),fname()+'.docx');
+};
+
 // ---------- restore ----------
 applySet();saveWords();
 renderHist();auto=true;
 if(sess.subs){$('#subTxt').value=sess.subs;applySubs(sess.subs,true)}
 if(sess.src.startsWith('yt:')){$('#url').value='https://www.youtube.com/watch?v='+sess.src.slice(3);loadYt(sess.src.slice(3)).finally(()=>auto=false)}
 else{auto=false;if(sess.src.startsWith('file:'))$('#vmsg').textContent=`上次看的是本機影片「${sess.name}」，請再選一次檔案。`}
+if(['#trans','#vocab','#quiz'].includes(location.hash))show(location.hash.slice(1));
 }
 </script>
 </body>

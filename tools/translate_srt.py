@@ -17,8 +17,10 @@ import re
 import sys
 
 MODEL = os.environ.get("ZH_MODEL", "Helsinki-NLP/opus-mt-en-zh")
+EN_MODEL = os.environ.get("EN_MODEL", "Helsinki-NLP/opus-mt-zh-en")
 CJK = re.compile(r"[㐀-鿿]")
 SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])")
+ZH_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
 def read_srt(path):
@@ -36,28 +38,37 @@ def read_srt(path):
 
 
 class Translator:
-    def __init__(self):
+    """英翻中（預設）；model=EN_MODEL、to_zh=False 時是中翻英。"""
+
+    def __init__(self, model=MODEL, to_zh=True):
         import torch
         from transformers import MarianMTModel, MarianTokenizer
         import opencc
 
         self.torch = torch
         self.dev = "cuda" if torch.cuda.is_available() else "cpu"
-        print(f"載入翻譯模型 {MODEL}（{self.dev}）…")
-        self.tok = MarianTokenizer.from_pretrained(MODEL)
-        self.model = MarianMTModel.from_pretrained(MODEL).to(self.dev).eval()
-        self.cc = opencc.OpenCC("s2twp")
+        print(f"載入翻譯模型 {model}（{self.dev}）…")
+        self.tok = MarianTokenizer.from_pretrained(model)
+        self.model = MarianMTModel.from_pretrained(model).to(self.dev).eval()
+        self.to_zh = to_zh
+        # 英翻中：輸出轉台灣繁體；中翻英：輸入先轉簡體，模型比較熟
+        self.cc = opencc.OpenCC("s2twp" if to_zh else "t2s")
 
-    def __call__(self, texts, batch=32):
+    def __call__(self, texts, batch=32, progress=None):
         out = []
         for k in range(0, len(texts), batch):
             chunk = texts[k:k + batch]
+            if not self.to_zh:
+                chunk = [self.cc.convert(t) for t in chunk]
             enc = self.tok(chunk, return_tensors="pt", padding=True, truncation=True, max_length=256).to(self.dev)
             with self.torch.no_grad():
                 gen = self.model.generate(**enc, num_beams=4, max_new_tokens=256,
                                          no_repeat_ngram_size=3, repetition_penalty=1.2)
-            out += [re.sub(r"\{[^}]*\}", "", self.cc.convert(t)).strip() for t in self.tok.batch_decode(gen, skip_special_tokens=True)]
+            dec = self.tok.batch_decode(gen, skip_special_tokens=True)
+            out += [re.sub(r"\{[^}]*\}", "", self.cc.convert(t) if self.to_zh else t).strip() for t in dec]
             print(f"  已翻譯 {min(k + batch, len(texts))}/{len(texts)} 句", end="\r")
+            if progress:
+                progress(min(k + batch, len(texts)), len(texts))
         print()
         return out
 
@@ -80,6 +91,28 @@ def merge_short(ps):
             out[-1] += " " + carry
         else:
             out.append(carry)
+    return out
+
+
+_tr_en = None
+
+
+def translate_texts(texts, src="en", progress=None):
+    """把每句字幕翻成另一種語言：src="en" 英翻中，src="zh" 中翻英。回傳同樣長度的清單。"""
+    global _tr, _tr_en
+    if src == "zh":
+        if _tr_en is None:
+            _tr_en = Translator(EN_MODEL, to_zh=False)
+        tr, parts = _tr_en, [[x for x in ZH_SPLIT.split(t) if x.strip()] or ["。"] for t in texts]
+    else:
+        if _tr is None:
+            _tr = Translator()
+        tr, parts = _tr, [merge_short([x for x in SPLIT.split(t) if x.strip()]) or ["."] for t in texts]
+    flat = tr([x for ps in parts for x in ps], progress=progress)
+    out, k = [], 0
+    for t, ps in zip(texts, parts):
+        out.append(" ".join(flat[k:k + len(ps)]) if t.strip() else "")
+        k += len(ps)
     return out
 
 
