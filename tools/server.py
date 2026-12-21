@@ -9,7 +9,9 @@
   2. 有人工字幕就用字幕；沒有的話用 faster-whisper 語音辨識。語言可選「自動辨識／英文／中文」。
   3. 英文影片翻成繁體中文，中文影片翻成英文，網頁上就能中英對照、點英文單字存進生詞本。
 
-暫存區在系統暫存資料夾裡的 youtube-vocab 資料夾（啟動時會印出位置），同一個網址第二次貼上會直接用暫存的檔案。
+暫存區在系統暫存資料夾裡的 youtube-vocab 資料夾（啟動時會印出位置）。同一部影片（同一個網址，或同名同大小的本機檔）
+只會存一份：再貼一次、換語言、或之前辨識失敗要重做，都直接用暫存區裡的影片，不會重新下載或複製。
+語言選「不要逐字稿」時只下載／複製影片，之後可以在清單上按「做逐字稿」補做。
 伺服器只接受本機（localhost）的連線。
 
 需要先安裝（和 get_video.py 一樣）：
@@ -68,8 +70,52 @@ def update(job, **kw):
 
 
 def public(job):
-    keys = ("id", "url", "title", "lang", "status", "stage", "pct", "msg", "video", "at", "src", "local")
-    return {k: job.get(k) for k in keys}
+    keys = ("id", "url", "title", "lang", "want", "status", "stage", "pct", "msg", "video", "at", "src", "local")
+    out = {k: job.get(k) for k in keys}
+    out["has_video"] = has_video(job)
+    out["has_srt"] = os.path.exists(os.path.join(job_dir(job["id"]), "transcript.srt"))
+    return out
+
+
+def video_path(job):
+    return os.path.join(job_dir(job["id"]), job["video"]) if job.get("video") else ""
+
+
+def has_video(job):
+    p = video_path(job)
+    return bool(p) and os.path.isfile(p) and os.path.getsize(p) > 0
+
+
+def find_job(match):
+    """找暫存區裡同一部影片的工作（不管當初選哪個語言），優先挑影片檔還在、最近的那個。"""
+    hits = [j for j in jobs.values() if match(j)]
+    hits.sort(key=lambda j: (j.get("status") in ("working", "queued"), has_video(j), j.get("at", 0)), reverse=True)
+    return hits[0] if hits else None
+
+
+def needs_run(job, want):
+    """這部影片已經在暫存區了：要不要再跑一次辨識（不會重新下載／複製影片）。"""
+    if job.get("status") in ("working", "queued"):
+        return False
+    if job.get("status") == "error":
+        return True
+    if want == "none":
+        return False
+    have_srt = os.path.exists(os.path.join(job_dir(job["id"]), "transcript.srt"))
+    if not have_srt:
+        return True
+    return want not in ("auto", job.get("lang"), job.get("want"))
+
+
+def rerun(job, want):
+    """用暫存區裡現成的影片重跑（例如之前沒裝 faster-whisper 而失敗，或改選別的語言）。"""
+    with lock:
+        if job.get("status") in ("working", "queued"):
+            return job
+        job.update(want=want, status="queued", stage="排隊", pct=0, msg="", src=None, at=time.time())
+    save(job)
+    threading.Thread(target=run, args=(job,), daemon=True).start()
+    return job
 
 
 def load_jobs():
@@ -125,6 +171,7 @@ def write_bilingual(path, cues):
 
 # ---------- 下載 ----------
 SUB_LANGS = {"en": "en.*,en", "zh": "zh-Hant,zh-TW,zh-HK,zh-Hans,zh-CN,zh", "auto": "en.*,en,zh-Hant,zh-TW,zh-HK,zh-Hans,zh-CN,zh"}
+SUB_LANGS["none"] = SUB_LANGS["auto"]  # 先把字幕一起抓下來，之後要做逐字稿就不用再下載
 
 
 def download(job):
@@ -137,7 +184,7 @@ def download(job):
         "--no-playlist", "--newline", "--progress", "--no-simulate",
         "--print", "after_move:@@TITLE %(title)s",
         "--print", "after_move:@@FILE %(filepath)s",
-        "--write-subs", "--sub-langs", SUB_LANGS[job["lang"]], "--convert-subs", "srt",
+        "--write-subs", "--sub-langs", SUB_LANGS[job.get("want") or job["lang"]], "--convert-subs", "srt",
         "--", job["url"],
     ]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -207,20 +254,27 @@ def transcribe(job, video, want):
 # ---------- 整個流程 ----------
 def run(job):
     d = job_dir(job["id"])
+    want = job.get("want") or job["lang"]
     try:
-        if job.get("local"):  # 從網頁上傳的本機影片，已經存在暫存區
-            video = os.path.join(d, job["video"])
+        if has_video(job):  # 影片已經在暫存區（本機上傳的，或之前下載過的），不再下載／複製
+            video = video_path(job)
+            update(job, status="working")
+        elif job.get("local"):
+            raise RuntimeError("暫存區裡的影片不見了，請再選一次檔案。")
         else:
             update(job, status="working", stage="下載", pct=0, msg="開始下載…")
             title, video = download(job)
             update(job, title=title or job["url"], video=os.path.basename(video))
+        if want == "none":
+            update(job, status="done", stage="完成", pct=100, src="只有影片", msg="影片已存進暫存區，沒有產生逐字稿")
+            return
         with work_lock:
-            lang, path = (None, None) if job.get("local") else pick_subs(d, job["lang"])
+            lang, path = (None, None) if job.get("local") else pick_subs(d, want)
             if path:
                 cues, src = read_srt(path), "字幕"
                 update(job, stage="字幕", msg="使用影片附的字幕")
             else:
-                lang, cues = transcribe(job, video, job["lang"])
+                lang, cues = transcribe(job, video, want)
                 src = "語音辨識"
             if not cues:
                 raise RuntimeError("沒有辨識出任何句子（影片可能沒有人聲）。")
@@ -251,29 +305,49 @@ def run(job):
 
 
 def start(url, lang):
-    jid = job_id(url + "|" + lang)
+    url = url.strip()
     with lock:
-        j = jobs.get(jid)
-        if j and j.get("status") in ("working", "queued", "done"):
-            return j
+        j = find_job(lambda x: not x.get("local") and (x.get("url") or "").strip() == url)
+    if j and (has_video(j) or j.get("status") in ("working", "queued")):
+        return rerun(j, lang) if needs_run(j, lang) else j
+    jid = j["id"] if j else job_id(url)
+    with lock:
         os.makedirs(job_dir(jid), exist_ok=True)
-        j = {"id": jid, "url": url, "lang": lang, "title": "", "status": "queued", "stage": "排隊", "pct": 0, "msg": "", "video": "", "at": time.time()}
+        j = {"id": jid, "url": url, "lang": lang, "want": lang, "title": "", "status": "queued", "stage": "排隊", "pct": 0,
+             "msg": "", "video": "", "at": time.time()}
         jobs[jid] = j
     save(j)
     threading.Thread(target=run, args=(j,), daemon=True).start()
     return j
 
 
+def local_name(name):
+    return os.path.basename(name.replace("\\", "/")).strip() or "video.mp4"
+
+
+def find_local(name, size):
+    """暫存區裡同名、同大小的本機影片。"""
+    name = local_name(name)
+    with lock:
+        return find_job(lambda x: x.get("local") and x.get("url") == "本機檔案：" + name and has_video(x)
+                        and os.path.getsize(video_path(x)) == size)
+
+
+def use_local(name, size, lang):
+    """影片已經在暫存區就直接用（不用再上傳／複製），回傳工作；沒有的話回傳 None。"""
+    j = find_local(name, size)
+    if not j:
+        return None
+    return rerun(j, lang) if needs_run(j, lang) else j
+
+
 def start_local(name, lang, size, rfile):
     """接收網頁上傳的本機影片檔，存到暫存區後開始辨識。"""
-    name = os.path.basename(name.replace("\\", "/")).strip() or "video.mp4"
+    name = local_name(name)
     ext = os.path.splitext(name)[1].lower()
     ext = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".mp4"
-    jid = job_id(f"file:{name}:{size}|{lang}")
-    with lock:
-        j = jobs.get(jid)
-        busy = j and j.get("status") in ("working", "queued", "done")
-    if busy:
+    j = use_local(name, size, lang)
+    if j:
         left = size
         while left > 0:  # 已經有了：把上傳內容讀掉就好
             b = rfile.read(min(1 << 20, left))
@@ -281,9 +355,10 @@ def start_local(name, lang, size, rfile):
                 break
             left -= len(b)
         return j
+    jid = job_id(f"file:{name}:{size}")
     d = job_dir(jid)
     os.makedirs(d, exist_ok=True)
-    j = {"id": jid, "url": "本機檔案：" + name, "lang": lang, "title": os.path.splitext(name)[0], "status": "working",
+    j = {"id": jid, "url": "本機檔案：" + name, "lang": lang, "want": lang, "title": os.path.splitext(name)[0], "status": "working",
          "stage": "複製", "pct": 0, "msg": "複製影片到暫存區…", "video": "video" + ext, "local": True, "at": time.time()}
     with lock:
         jobs[jid] = j
@@ -296,6 +371,7 @@ def start_local(name, lang, size, rfile):
             f.write(b)
             left -= len(b)
     if left:
+        os.remove(os.path.join(d, j["video"]))
         update(j, status="error", msg="上傳中斷，請再選一次檔案。")
         return j
     update(j, status="queued", stage="排隊", pct=0, msg="")
@@ -364,7 +440,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json({"error": "格式錯誤"}, 415)
             q = parse_qs(u.query)
             lang = (q.get("lang") or ["auto"])[0]
-            lang = lang if lang in ("auto", "en", "zh") else "auto"
+            lang = lang if lang in ("auto", "en", "zh", "none") else "auto"
             size = int(self.headers.get("Content-Length") or 0)
             if size <= 0:
                 return self.send_json({"error": "檔案是空的"}, 400)
@@ -382,9 +458,28 @@ class H(BaseHTTPRequestHandler):
             lang = body.get("lang", "auto")
             if not re.match(r"https?://\S+$", url):
                 return self.send_json({"error": "請貼上 http:// 或 https:// 開頭的網址"}, 400)
-            if lang not in ("auto", "en", "zh"):
+            if lang not in ("auto", "en", "zh", "none"):
                 lang = "auto"
             return self.send_json(public(start(url, lang)))
+        if path == "/api/local":  # 上傳前先問：暫存區有這部影片就不用再複製
+            lang = body.get("lang", "auto")
+            lang = lang if lang in ("auto", "en", "zh", "none") else "auto"
+            try:
+                size = int(body.get("size") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            j = use_local(str(body.get("name", "")), size, lang) if size > 0 else None
+            return self.send_json(public(j) if j else {"need_upload": True})
+        m = re.fullmatch(r"/api/jobs/(\w+)/redo", path)
+        if m and m.group(1) in jobs:
+            j = jobs[m.group(1)]
+            lang = body.get("lang", "auto")
+            lang = lang if lang in ("auto", "en", "zh") else "auto"
+            if not has_video(j):
+                if j.get("local"):
+                    return self.send_json({"error": "暫存區裡沒有這部影片，請再選一次檔案"}, 409)
+                return self.send_json(public(start(j["url"], lang)))
+            return self.send_json(public(rerun(j, lang)))
         m = re.fullmatch(r"/api/jobs/(\w+)/delete", path)
         if m and m.group(1) in jobs:
             j = jobs[m.group(1)]
